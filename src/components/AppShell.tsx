@@ -51,8 +51,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [lang, setLang] = useState<"EN" | "हिं">("EN");
 
   useEffect(() => {
-    setPathname(window.location.pathname);
-  });
+    const syncPath = () => setPathname(window.location.pathname);
+    queueMicrotask(syncPath);
+    window.addEventListener("popstate", syncPath);
+    return () => window.removeEventListener("popstate", syncPath);
+  }, []);
 
   const isActive = (href: string) => {
     if (href === "/") return pathname === "/";

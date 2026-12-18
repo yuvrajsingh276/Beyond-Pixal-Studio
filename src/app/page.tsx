@@ -36,9 +36,16 @@ export default function DashboardPage() {
   const [formatFilter, setFormatFilter] = useState<"ALL" | "Short" | "Long-form">("ALL");
 
   useEffect(() => {
-    const now = new Date();
-    setTodayDate(now);
-    setCursorDate(now);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      const now = new Date();
+      setTodayDate(now);
+      setCursorDate(now);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Filter stories by format (both upcoming and completed appear on calendar, with distinct colors)

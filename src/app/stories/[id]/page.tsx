@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useEffect, useState } from "react";
+import React, { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -34,29 +34,27 @@ import { BorderGlow } from "@/components/reactbits";
 function StoryDetailContent() {
   const params = useParams<{ id: string }>();
   const { state, hydrated, isStoryCompleted, setEpisodeCompleted, canEdit } = useStudio();
-  const [matchingBp, setMatchingBp] = useState<BlueprintStory | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   const story = state.stories.find((s) => s.id === params?.id);
 
-  useEffect(() => {
-    if (!story) return;
+  const matchingBp = useMemo(() => {
+    if (!hydrated || !story || typeof window === "undefined") return null;
     try {
       const raw = window.localStorage.getItem("bps_blueprints_v1");
-      if (raw) {
-        const bps = JSON.parse(raw) as BlueprintStory[];
-        const found =
-          bps.find(
-            (b) =>
-              b.title.trim().toLowerCase() === story.title.trim().toLowerCase() ||
-              b.code === story.code
-          ) ?? null;
-        setMatchingBp(found);
-      }
+      if (!raw) return null;
+      const bps = JSON.parse(raw) as BlueprintStory[];
+      return (
+        bps.find(
+          (b) =>
+            b.title.trim().toLowerCase() === story.title.trim().toLowerCase() ||
+            b.code === story.code
+        ) ?? null
+      );
     } catch {
-      // ignore storage errors
+      return null;
     }
-  }, [story]);
+  }, [hydrated, story]);
 
   const handleCopy = async (key: string, val: string) => {
     if (!val) return;

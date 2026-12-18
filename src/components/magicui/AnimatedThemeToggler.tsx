@@ -10,10 +10,17 @@ export function AnimatedThemeToggler({ className = "" }: { className?: string })
   const btnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    const saved = window.localStorage.getItem(THEME_KEY);
-    const prefersDark = saved ? saved === "dark" : true;
-    document.documentElement.classList.toggle("dark", prefersDark);
-    setIsDark(prefersDark);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      const saved = window.localStorage.getItem(THEME_KEY);
+      const prefersDark = saved ? saved === "dark" : true;
+      document.documentElement.classList.toggle("dark", prefersDark);
+      setIsDark(prefersDark);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const toggleTheme = () => {

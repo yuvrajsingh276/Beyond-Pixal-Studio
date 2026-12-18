@@ -63,24 +63,31 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<StudioState>;
-        setState({
-          ...INITIAL_STUDIO_STATE,
-          ...parsed,
-          strategy: { ...INITIAL_STUDIO_STATE.strategy, ...(parsed.strategy ?? {}) },
-          settings: { ...INITIAL_STUDIO_STATE.settings, ...(parsed.settings ?? {}) },
-        });
-      } else {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_STUDIO_STATE));
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Partial<StudioState>;
+          setState({
+            ...INITIAL_STUDIO_STATE,
+            ...parsed,
+            strategy: { ...INITIAL_STUDIO_STATE.strategy, ...(parsed.strategy ?? {}) },
+            settings: { ...INITIAL_STUDIO_STATE.settings, ...(parsed.settings ?? {}) },
+          });
+        } else {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_STUDIO_STATE));
+        }
+      } catch {
+        // Fallback to initial state if storage is corrupted or unavailable
+      } finally {
+        setHydrated(true);
       }
-    } catch {
-      // Fallback to initial state if storage is corrupted or unavailable
-    } finally {
-      setHydrated(true);
-    }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {

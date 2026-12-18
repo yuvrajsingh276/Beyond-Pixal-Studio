@@ -102,22 +102,29 @@ export function BlueprintWorkspace() {
   };
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as BlueprintStory[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setBlueprints(parsed);
-          setSelectedBpId(parsed[0].id);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as BlueprintStory[];
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setBlueprints(parsed);
+            setSelectedBpId(parsed[0].id);
+          }
+        } else {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify([INITIAL_BLUEPRINT_STORY]));
         }
-      } else {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify([INITIAL_BLUEPRINT_STORY]));
+      } catch {
+        // ignore storage errors
+      } finally {
+        setBpHydrated(true);
       }
-    } catch {
-      // ignore storage errors
-    } finally {
-      setBpHydrated(true);
-    }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
