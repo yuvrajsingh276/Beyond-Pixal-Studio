@@ -6,7 +6,6 @@ import { useParams } from "next/navigation";
 import {
   ArrowLeft,
   BookOpen,
-  CalendarDays,
   CheckCircle2,
   Copy,
   Eye,
@@ -150,10 +149,6 @@ function StoryDetailContent() {
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-1.5 font-mono text-xs font-semibold text-[var(--text-primary)]">
-            <CalendarDays className="h-3.5 w-3.5 text-[#2563EB]" />
-            {story.uploadDate || "Unscheduled"}
-          </span>
           <Link href="/stories" className={secondaryBtnClass + " min-h-[40px] px-3.5 text-xs"}>
             Edit in New Story
           </Link>

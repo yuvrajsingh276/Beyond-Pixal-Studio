@@ -7,6 +7,7 @@ import {
 } from "next/font/google";
 import "./globals.css";
 import { StudioProvider } from "@/context/StudioContext";
+import { AuthGate } from "@/components/AuthGate";
 import { AppShell } from "@/components/AppShell";
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -57,7 +58,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full bg-[var(--bg-page)] text-[var(--text-primary)]">
         <StudioProvider>
-          <AppShell>{children}</AppShell>
+          <AuthGate>
+            <AppShell>{children}</AppShell>
+          </AuthGate>
         </StudioProvider>
       </body>
     </html>

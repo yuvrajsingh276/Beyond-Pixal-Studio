@@ -119,9 +119,6 @@ export default function CompletedPage() {
                     </Badge>
                     {st.isSample && <SampleBadge />}
                   </div>
-                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                    {st.uploadDate || "—"}
-                  </span>
                 </div>
                 <h3 className="font-heading text-base font-bold text-[var(--text-primary)]">
                   {st.title}

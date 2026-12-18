@@ -4,7 +4,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Plus,
-  Download,
   Upload,
   CheckCircle2,
   SlidersHorizontal,
@@ -30,10 +29,7 @@ import {
   createEmptyBlueprint,
   createEmptyScene,
 } from "@/data/blueprintSample";
-import {
-  exportBlueprintToMarkdown,
-  parseBlueprintMarkdown,
-} from "@/lib/blueprintMarkdown";
+import { parseBlueprintMarkdown } from "@/lib/blueprintMarkdown";
 import { useStudio } from "@/context/StudioContext";
 import {
   Badge,
@@ -356,16 +352,6 @@ export function BlueprintWorkspace() {
     }
   };
 
-  const downloadFile = (content: string, filename: string, mime: string) => {
-    const blob = new Blob([content], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   if (!hydrated || !bpHydrated) {
     return (
       <div className="space-y-4 animate-pulse">
@@ -437,37 +423,22 @@ export function BlueprintWorkspace() {
         </div>
       )}
 
-      {/* Story Switcher + Export */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {blueprints.map((bp) => (
-            <button
-              key={bp.id}
-              onClick={() => setSelectedBpId(bp.id)}
-              className={`min-h-[38px] rounded-full border px-3.5 text-xs font-semibold transition ${
-                bp.id === activeBp.id
-                  ? "border-[#2769E8] bg-[#2769E8] text-white"
-                  : "border-[var(--border-card)] bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <span className="font-mono mr-1.5">{bp.code}</span>
-              {bp.title}
-            </button>
-          ))}
-        </div>
-
-        <button
-          onClick={() =>
-            downloadFile(
-              exportBlueprintToMarkdown(activeBp),
-              `${activeBp.code}_story.md`,
-              "text/markdown"
-            )
-          }
-          className={secondaryBtnClass + " min-h-[38px] px-3 text-xs"}
-        >
-          <Download className="h-3.5 w-3.5" /> Export .md
-        </button>
+      {/* Story Switcher */}
+      <div className="flex flex-wrap items-center gap-2">
+        {blueprints.map((bp) => (
+          <button
+            key={bp.id}
+            onClick={() => setSelectedBpId(bp.id)}
+            className={`min-h-[38px] rounded-full border px-3.5 text-xs font-semibold transition ${
+              bp.id === activeBp.id
+                ? "border-[#2769E8] bg-[#2769E8] text-white"
+                : "border-[var(--border-card)] bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <span className="font-mono mr-1.5">{bp.code}</span>
+            {bp.title}
+          </button>
+        ))}
       </div>
 
       {/* 3-Step Guided Flow Indicator */}
