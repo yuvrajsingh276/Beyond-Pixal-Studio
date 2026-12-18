@@ -946,8 +946,27 @@ export function BlueprintWorkspace() {
           {!parsedPreview ? (
             <>
               <p className="text-xs text-[var(--text-muted)]">
-                Paste a Markdown story created in ChatGPT or an exported `.md` file.
+                Choose a `.md` / `.txt` file from your device or paste a Markdown story below.
               </p>
+              <label className={secondaryBtnClass + " w-full cursor-pointer justify-center text-xs"}>
+                <Upload className="h-4 w-4" />
+                Choose .md File from Device
+                <input
+                  type="file"
+                  accept=".md,.markdown,.txt,text/markdown,text/plain"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      const text = String(reader.result ?? "");
+                      setRawMd(text);
+                    };
+                    reader.readAsText(f);
+                  }}
+                />
+              </label>
               <textarea
                 rows={10}
                 className={inputClass + " min-h-[220px] font-mono text-xs"}
