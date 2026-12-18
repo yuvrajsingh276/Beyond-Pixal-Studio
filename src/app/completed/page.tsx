@@ -2,8 +2,9 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, RotateCcw, ArrowLeft, Search, ArrowRight } from "lucide-react";
-import { useStudio } from "@/context/StudioContext";
+import { CheckCircle2, RotateCcw, ArrowLeft, Search, ArrowRight, Trash2 } from "lucide-react";
+import { AdminViewFilter, useStudio } from "@/context/StudioContext";
+import { getFormatTheme } from "@/lib/formatColors";
 import {
   Badge,
   Card,
@@ -16,14 +17,28 @@ import {
 import { CountUp, PillNav, SpotlightCard } from "@/components/reactbits";
 
 export default function CompletedPage() {
-  const { state, hydrated, isStoryCompleted, setEpisodeCompleted, canEdit } = useStudio();
+  const {
+    state,
+    hydrated,
+    isStoryCompleted,
+    setEpisodeCompleted,
+    deleteStory,
+    canEdit,
+    isAdmin,
+    currentUser,
+    adminViewFilter,
+    setAdminViewFilter,
+    isVisibleToViewer,
+  } = useStudio();
   const [filter, setFilter] = useState<"ALL" | "Short" | "Long-form">("ALL");
   const [search, setSearch] = useState("");
 
   const allCompleted = useMemo(() => {
     if (!hydrated) return [];
-    return state.stories.filter((s) => isStoryCompleted(s.id));
-  }, [hydrated, state.stories, isStoryCompleted]);
+    return state.stories.filter(
+      (s) => isVisibleToViewer(s.createdBy) && isStoryCompleted(s.id)
+    );
+  }, [hydrated, state.stories, isStoryCompleted, isVisibleToViewer]);
 
   const completedStories = useMemo(() => {
     const q = search.toLowerCase();
@@ -51,6 +66,25 @@ export default function CompletedPage() {
           </Link>
         }
       />
+
+      {/* Admin View Switcher */}
+      {isAdmin && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[20px] border border-[#2563EB]/25 bg-[#2563EB]/6 px-4 py-2.5">
+          <span className="text-xs font-bold uppercase tracking-wider text-[#2563EB] dark:text-[#93C5FD]">
+            Admin View
+          </span>
+          <PillNav
+            activeKey={adminViewFilter}
+            onSelect={(k) => setAdminViewFilter(k as AdminViewFilter)}
+            items={[
+              { key: "ALL", label: "All Team" },
+              { key: "Yuvraj", label: "Yuvraj" },
+              { key: "Shuvashish", label: "Shuvashish" },
+              { key: "Advit", label: "Advit" },
+            ]}
+          />
+        </div>
+      )}
 
       {/* Summary KPI Strip */}
       <div className="grid grid-cols-3 gap-3 sm:gap-4">
@@ -114,9 +148,11 @@ export default function CompletedPage() {
                       {st.code}
                     </span>
                     <Badge variant="green">Completed</Badge>
-                    <Badge variant={st.format === "Long-form" ? "purple" : "amber"}>
-                      {st.format === "Long-form" ? "Long Video" : "Short Video"}
-                    </Badge>
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getFormatTheme(st.format).badgeClass}`}
+                    >
+                      {getFormatTheme(st.format).label}
+                    </span>
                     {st.isSample && <SampleBadge />}
                   </div>
                 </div>
@@ -136,13 +172,29 @@ export default function CompletedPage() {
                   Open Full Details <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
                 {canEdit && (
-                  <button
-                    onClick={() => setEpisodeCompleted(st.id, false)}
-                    className={secondaryBtnClass + " min-h-[36px] px-3 text-xs"}
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Move back to Calendar
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      onClick={() => setEpisodeCompleted(st.id, false)}
+                      className={secondaryBtnClass + " min-h-[36px] px-3 text-xs"}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Move back to Calendar
+                    </button>
+                    {(isAdmin || !st.createdBy || st.createdBy === currentUser) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm(`Delete "${st.title}" permanently?`)) {
+                            deleteStory(st.id);
+                          }
+                        }}
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#DC2626]/35 bg-[#DC2626]/8 px-3 text-xs font-semibold text-[#DC2626] transition hover:bg-[#DC2626]/15"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Delete
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             </Card>

@@ -82,6 +82,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   const logout = () => {
     window.localStorage.removeItem(AUTH_KEY);
+    fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
     setUser(null);
   };
 

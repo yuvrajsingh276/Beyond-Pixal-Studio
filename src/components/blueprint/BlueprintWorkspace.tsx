@@ -17,6 +17,10 @@ import {
   BookOpen,
   Sparkles,
   Copy,
+  Film,
+  Smartphone,
+  MicOff,
+  Trash2,
 } from "lucide-react";
 import {
   BlueprintScene,
@@ -24,13 +28,14 @@ import {
   StoryPart,
 } from "@/types/blueprint";
 import { VideoFormat } from "@/types/studio";
+import { FORMAT_COLOR_THEMES, getFormatTheme } from "@/lib/formatColors";
 import {
   EMPTY_BLUEPRINT_TEMPLATE,
   createEmptyBlueprint,
   createEmptyScene,
 } from "@/data/blueprintSample";
 import { parseBlueprintMarkdown } from "@/lib/blueprintMarkdown";
-import { useStudio } from "@/context/StudioContext";
+import { AdminViewFilter, useStudio } from "@/context/StudioContext";
 import {
   Badge,
   Card,
@@ -41,7 +46,7 @@ import {
   primaryBtnClass,
   secondaryBtnClass,
 } from "@/components/ui/StudioUI";
-import { BorderGlow, SpecularButton } from "@/components/reactbits";
+import { BorderGlow, PillNav, SpecularButton } from "@/components/reactbits";
 import { SceneEditorModal } from "./SceneEditorModal";
 
 const STORAGE_KEY = "bps_blueprints_v2";
@@ -61,6 +66,13 @@ export function BlueprintWorkspace() {
     createCompletedStoryToCalendar,
     isStoryCompleted,
     canEdit,
+    currentUser,
+    isAdmin,
+    adminViewFilter,
+    setAdminViewFilter,
+    isVisibleToViewer,
+    deleteStory,
+    supabaseConnected,
   } = useStudio();
 
   const [blueprints, setBlueprints] = useState<BlueprintStory[]>([EMPTY_BLUEPRINT_TEMPLATE]);
@@ -83,11 +95,150 @@ export function BlueprintWorkspace() {
   const [selectedDate, setSelectedDate] = useState("2026-12-18");
   const [scheduledToast, setScheduledToast] = useState<string | null>(null);
 
-  // AI Story Generator Modal
+  // AI Story Generator Modal + Voice Input
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiFormat, setAiFormat] = useState<VideoFormat>("Long-form");
   const [aiLoading, setAiLoading] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const recognitionRef = React.useRef<{ stop: () => void } | null>(null);
+
+  const stopVoiceInput = () => {
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // ignore stop errors
+    }
+    recognitionRef.current = null;
+    setIsListening(false);
+  };
+
+  const toggleVoiceInput = () => {
+    setVoiceError(null);
+    if (isListening) {
+      stopVoiceInput();
+      return;
+    }
+
+    const SpeechRec =
+      (window as unknown as {
+        SpeechRecognition?: new () => {
+          lang: string;
+          continuous: boolean;
+          interimResults: boolean;
+          onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+          onerror: ((ev: { error: string }) => void) | null;
+          onend: (() => void) | null;
+          start: () => void;
+          stop: () => void;
+        };
+        webkitSpeechRecognition?: new () => {
+          lang: string;
+          continuous: boolean;
+          interimResults: boolean;
+          onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+          onerror: ((ev: { error: string }) => void) | null;
+          onend: (() => void) | null;
+          start: () => void;
+          stop: () => void;
+        };
+      }).SpeechRecognition ||
+      (window as unknown as {
+        webkitSpeechRecognition?: new () => {
+          lang: string;
+          continuous: boolean;
+          interimResults: boolean;
+          onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+          onerror: ((ev: { error: string }) => void) | null;
+          onend: (() => void) | null;
+          start: () => void;
+          stop: () => void;
+        };
+      }).webkitSpeechRecognition;
+
+    if (!SpeechRec) {
+      setVoiceError("Voice input is not supported in this browser. Please use Chrome or Edge.");
+      return;
+    }
+
+    try {
+      const rec = new SpeechRec();
+      rec.lang = "en-IN";
+      rec.continuous = true;
+      rec.interimResults = false;
+      rec.onresult = (event) => {
+        const parts: string[] = [];
+        for (let i = 0; i < event.results.length; i++) {
+          const item = event.results[i]?.[0]?.transcript?.trim();
+          if (item) parts.push(item);
+        }
+        const transcript = parts.join(" ").trim();
+        if (transcript) {
+          setAiPrompt((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+        }
+      };
+      rec.onerror = (ev) => {
+        setVoiceError(
+          ev.error === "not-allowed"
+            ? "Microphone permission denied. Please allow mic access."
+            : `Voice error: ${ev.error}`
+        );
+        setIsListening(false);
+      };
+      rec.onend = () => {
+        setIsListening(false);
+      };
+      recognitionRef.current = rec;
+      rec.start();
+      setIsListening(true);
+    } catch {
+      setVoiceError("Could not start voice input.");
+      setIsListening(false);
+    }
+  };
+
+  const handleDeleteActiveStory = () => {
+    if (!canEdit) return;
+    if (!isAdmin && activeBp.createdBy && activeBp.createdBy !== currentUser) return;
+    if (!window.confirm(`Delete "${activeBp.title}"? This will also remove it from the calendar if scheduled.`)) {
+      return;
+    }
+
+    const deletedId = activeBp.id;
+    const deletedTitle = activeBp.title.trim().toLowerCase();
+    const deletedCode = activeBp.code;
+
+    // Remove matching scheduled story from Dashboard/Calendar
+    const matchingStory = state.stories.find(
+      (s) =>
+        s.code === deletedCode ||
+        s.title.trim().toLowerCase() === deletedTitle
+    );
+    if (matchingStory) {
+      deleteStory(matchingStory.id);
+    }
+
+    if (supabaseConnected) {
+      fetch("/api/studio/sync", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ blueprintId: deletedId }),
+      }).catch(() => {});
+    }
+
+    setBlueprints((prev) => {
+      const remaining = prev.filter((b) => b.id !== deletedId);
+      if (remaining.length === 0) {
+        const fresh = createEmptyBlueprint("BP-001", "Short", currentUser);
+        setSelectedBpId(fresh.id);
+        return [fresh];
+      }
+      setSelectedBpId(remaining[0].id);
+      return remaining;
+    });
+    setScheduledToast(`Deleted "${activeBp.title}".`);
+  };
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   const handleCopyText = async (key: string, value: string) => {
@@ -121,7 +272,10 @@ export function BlueprintWorkspace() {
         setBpHydrated(true);
       }
     });
-    return () => {
+    const formatTheme = getFormatTheme(activeBp.format);
+  const isShortFormat = formatTheme.isShort;
+
+  return () => {
       cancelled = true;
     };
   }, []);
@@ -135,19 +289,28 @@ export function BlueprintWorkspace() {
     }
   }, [blueprints, bpHydrated]);
 
+  const visibleBlueprints = useMemo(() => {
+    const list = blueprints.filter((b) => isVisibleToViewer(b.createdBy));
+    return list.length > 0 ? list : [{ ...EMPTY_BLUEPRINT_TEMPLATE, createdBy: currentUser }];
+  }, [blueprints, isVisibleToViewer, currentUser]);
+
   const activeBp = useMemo(
-    () => blueprints.find((b) => b.id === selectedBpId) ?? blueprints[0],
-    [blueprints, selectedBpId]
+    () => visibleBlueprints.find((b) => b.id === selectedBpId) ?? visibleBlueprints[0],
+    [visibleBlueprints, selectedBpId]
   );
 
   const patchBp = (partial: Partial<BlueprintStory>) => {
     if (!canEdit || !activeBp) return;
     const today = new Date().toISOString().slice(0, 10);
-    setBlueprints((prev) =>
-      prev.map((b) =>
-        b.id === activeBp.id ? { ...b, ...partial, updatedAt: today } : b
-      )
-    );
+    setBlueprints((prev) => {
+      const exists = prev.some((b) => b.id === activeBp.id);
+      const base = exists ? prev : [{ ...activeBp, createdBy: currentUser }, ...prev];
+      return base.map((b) =>
+        b.id === activeBp.id
+          ? { ...b, ...partial, createdBy: b.createdBy || currentUser, updatedAt: today }
+          : b
+      );
+    });
   };
 
   // Calendar Preview helpers
@@ -353,13 +516,19 @@ export function BlueprintWorkspace() {
   };
 
   if (!hydrated || !bpHydrated) {
-    return (
+    const formatTheme = getFormatTheme(activeBp.format);
+  const isShortFormat = formatTheme.isShort;
+
+  return (
       <div className="space-y-4 animate-pulse">
         <div className="h-10 w-64 rounded-xl bg-[var(--bg-card)]" />
         <div className="h-48 rounded-[20px] bg-[var(--bg-card)]" />
       </div>
     );
   }
+
+  const formatTheme = getFormatTheme(activeBp.format);
+  const isShortFormat = formatTheme.isShort;
 
   return (
     <div className="space-y-6">
@@ -385,7 +554,7 @@ export function BlueprintWorkspace() {
               <button
                 onClick={() => {
                   const code = `BP-${String(blueprints.length + 1).padStart(3, "0")}`;
-                  const created = createEmptyBlueprint(code, "Short");
+                  const created = createEmptyBlueprint(code, "Short", currentUser);
                   setBlueprints((prev) => [created, ...prev]);
                   setSelectedBpId(created.id);
                 }}
@@ -423,22 +592,53 @@ export function BlueprintWorkspace() {
         </div>
       )}
 
+      {/* Admin Only: Switch View Between All Team, Yuvraj, Shuvashish, and Advit */}
+      {isAdmin && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[20px] border border-[#2563EB]/25 bg-[#2563EB]/6 px-4 py-2.5">
+          <span className="text-xs font-bold uppercase tracking-wider text-[#2563EB] dark:text-[#93C5FD]">
+            Admin View
+          </span>
+          <PillNav
+            activeKey={adminViewFilter}
+            onSelect={(k) => setAdminViewFilter(k as AdminViewFilter)}
+            items={[
+              { key: "ALL", label: "All Team" },
+              { key: "Yuvraj", label: "Yuvraj" },
+              { key: "Shuvashish", label: "Shuvashish" },
+              { key: "Advit", label: "Advit" },
+            ]}
+          />
+        </div>
+      )}
+
       {/* Story Switcher */}
       <div className="flex flex-wrap items-center gap-2">
-        {blueprints.map((bp) => (
-          <button
-            key={bp.id}
-            onClick={() => setSelectedBpId(bp.id)}
-            className={`min-h-[38px] rounded-full border px-3.5 text-xs font-semibold transition ${
-              bp.id === activeBp.id
-                ? "border-[#2769E8] bg-[#2769E8] text-white"
-                : "border-[var(--border-card)] bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <span className="font-mono mr-1.5">{bp.code}</span>
-            {bp.title}
-          </button>
-        ))}
+        {visibleBlueprints.map((bp) => {
+          const bpTheme = getFormatTheme(bp.format);
+          const isActive = bp.id === activeBp.id;
+          return (
+            <button
+              key={bp.id}
+              onClick={() => setSelectedBpId(bp.id)}
+              className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition ${
+                isActive
+                  ? bpTheme.activePillClass
+                  : "border-[var(--border-card)] bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  isActive ? "bg-white" : bpTheme.dotClass
+                }`}
+              />
+              <span className="font-mono">{bp.code}</span>
+              <span>{bp.title}</span>
+              {isAdmin && bp.createdBy && (
+                <span className="opacity-75">({bp.createdBy})</span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
       {/* 3-Step Guided Flow Indicator */}
@@ -453,7 +653,7 @@ export function BlueprintWorkspace() {
             className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] px-3.5 py-2.5"
           >
             <div className="font-heading font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#2563EB]/15 font-mono text-[10px] font-bold text-[#2563EB] dark:text-[#93C5FD]">
+              <span className={`flex h-5 w-5 items-center justify-center rounded-full font-mono text-[10px] font-bold ${formatTheme.stepBadgeClass}`}>
                 {i + 1}
               </span>
               <span className="truncate">{stepTitle.replace(/^\d+\.\s*/, "")}</span>
@@ -467,26 +667,47 @@ export function BlueprintWorkspace() {
 
       {/* 1. SABSE UPAR: STORY KYA HAI (Story Concept & Overview) */}
       <BorderGlow>
-        <Card className="p-5 sm:p-6 border-0 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <Card className={`p-5 sm:p-6 space-y-4 transition-colors ${formatTheme.softCardClass}`}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <BookOpen className="h-4 w-4 text-[#2769E8]" />
-              <span className="font-heading text-sm font-bold uppercase tracking-wider text-[#2769E8] dark:text-[#93C5FD]">
+              <BookOpen className={`h-4 w-4 ${formatTheme.accentTextClass}`} />
+              <span className={`font-heading text-sm font-bold uppercase tracking-wider ${formatTheme.accentTextClass}`}>
                 Story Kya Hai (Story Concept)
               </span>
-              <Badge variant="blue">{activeBp.code}</Badge>
+              <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${formatTheme.badgeClass}`}>
+                {activeBp.code} · {formatTheme.label}
+              </span>
             </div>
 
-            <div className="flex items-center gap-2">
-              <select
-                className={inputClass + " min-h-[36px] py-1 text-xs w-auto"}
-                disabled={!canEdit}
-                value={activeBp.format}
-                onChange={(e) => patchBp({ format: e.target.value as VideoFormat })}
-              >
-                <option value="Short">Short Video</option>
-                <option value="Long-form">Long Video</option>
-              </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border-card)] bg-[var(--bg-elevated)] p-1">
+                <button
+                  type="button"
+                  disabled={!canEdit}
+                  onClick={() => patchBp({ format: "Short" })}
+                  className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold transition ${
+                    isShortFormat
+                      ? FORMAT_COLOR_THEMES.Short.activePillClass
+                      : `border-transparent ${FORMAT_COLOR_THEMES.Short.inactiveHoverClass}`
+                  }`}
+                >
+                  <Smartphone className="h-3.5 w-3.5" />
+                  Short Video
+                </button>
+                <button
+                  type="button"
+                  disabled={!canEdit}
+                  onClick={() => patchBp({ format: "Long-form" })}
+                  className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold transition ${
+                    !isShortFormat
+                      ? FORMAT_COLOR_THEMES["Long-form"].activePillClass
+                      : `border-transparent ${FORMAT_COLOR_THEMES["Long-form"].inactiveHoverClass}`
+                  }`}
+                >
+                  <Film className="h-3.5 w-3.5" />
+                  Long Video
+                </button>
+              </div>
               <span className="text-xs text-[var(--text-muted)] font-mono">
                 {activeBp.language} · {activeBp.targetDuration}
               </span>
@@ -913,9 +1134,18 @@ export function BlueprintWorkspace() {
         </div>
       </Card>
 
-      {/* Bottom Action: Mark Story Complete */}
+      {/* Bottom Action: Delete Story + Mark Story Complete */}
       {canEdit && (
-        <div className="flex items-center justify-end pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+          <button
+            type="button"
+            onClick={handleDeleteActiveStory}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[#DC2626]/35 bg-[#DC2626]/8 px-4 py-2 text-xs font-semibold text-[#DC2626] transition hover:bg-[#DC2626]/15"
+          >
+            <Trash2 className="h-4 w-4" />
+            Delete Story
+          </button>
+
           <SpecularButton onClick={openMarkCompleteCalendar}>
             <CalendarDays className="h-4 w-4" />
             Mark Story Complete
@@ -1036,8 +1266,9 @@ export function BlueprintWorkspace() {
                 </button>
                 <button
                   onClick={() => {
-                    setBlueprints((prev) => [parsedPreview, ...prev]);
-                    setSelectedBpId(parsedPreview.id);
+                    const tagged = { ...parsedPreview, createdBy: currentUser };
+                    setBlueprints((prev) => [tagged, ...prev]);
+                    setSelectedBpId(tagged.id);
                     setImportOpen(false);
                     setRawMd("");
                     setParsedPreview(null);
@@ -1067,32 +1298,79 @@ export function BlueprintWorkspace() {
 
           <div>
             <label className={labelClass}>Video Format</label>
-            <select
-              className={inputClass}
-              value={aiFormat}
-              onChange={(e) => setAiFormat(e.target.value as VideoFormat)}
-            >
-              <option value="Long-form">Long Video</option>
-              <option value="Short">Short Video</option>
-            </select>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setAiFormat("Short")}
+                className={`inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full border text-xs font-bold transition ${
+                  aiFormat === "Short"
+                    ? FORMAT_COLOR_THEMES.Short.activePillClass
+                    : `border-[var(--border-card)] bg-[var(--bg-elevated)] ${FORMAT_COLOR_THEMES.Short.inactiveHoverClass}`
+                }`}
+              >
+                <Smartphone className="h-4 w-4" />
+                Short Video
+              </button>
+              <button
+                type="button"
+                onClick={() => setAiFormat("Long-form")}
+                className={`inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full border text-xs font-bold transition ${
+                  aiFormat === "Long-form"
+                    ? FORMAT_COLOR_THEMES["Long-form"].activePillClass
+                    : `border-[var(--border-card)] bg-[var(--bg-elevated)] ${FORMAT_COLOR_THEMES["Long-form"].inactiveHoverClass}`
+                }`}
+              >
+                <Film className="h-4 w-4" />
+                Long Video
+              </button>
+            </div>
           </div>
 
           <div>
-            <label className={labelClass}>What should this story be about?</label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label className={labelClass + " mb-0"}>What should this story be about?</label>
+              <button
+                type="button"
+                onClick={toggleVoiceInput}
+                className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition ${
+                  isListening
+                    ? "animate-pulse border-[#DC2626] bg-[#DC2626] text-white shadow-sm shadow-[#DC2626]/30"
+                    : "border-[#2563EB]/35 bg-[#2563EB]/10 text-[#2563EB] hover:bg-[#2563EB]/20 dark:text-[#93C5FD]"
+                }`}
+              >
+                {isListening ? (
+                  <>
+                    <MicOff className="h-3.5 w-3.5" />
+                    Stop Listening
+                  </>
+                ) : (
+                  <>
+                    <Mic className="h-3.5 w-3.5" />
+                    Speak Idea
+                  </>
+                )}
+              </button>
+            </div>
             <textarea
               required
               rows={4}
               className={inputClass + " min-h-[110px]"}
-              placeholder="e.g. What If a Black Hole Entered Our Solar System? Hinglish cinematic 3D video..."
+              placeholder="Type or click 'Speak Idea' to dictate your story in Hinglish / English..."
               value={aiPrompt}
               onChange={(e) => setAiPrompt(e.target.value)}
             />
+            {voiceError && (
+              <p className="mt-1.5 text-xs font-medium text-[#DC2626]">{voiceError}</p>
+            )}
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={() => setAiModalOpen(false)}
+              onClick={() => {
+                stopVoiceInput();
+                setAiModalOpen(false);
+              }}
               className={secondaryBtnClass}
             >
               Cancel
@@ -1175,7 +1453,10 @@ export function BlueprintWorkspace() {
                 (s) => !isStoryCompleted(s.id) && s.format === "Short"
               );
 
-              return (
+              const formatTheme = getFormatTheme(activeBp.format);
+  const isShortFormat = formatTheme.isShort;
+
+  return (
                 <button
                   key={cell.dateStr}
                   type="button"
@@ -1186,9 +1467,9 @@ export function BlueprintWorkspace() {
                       : isSuggestedSlot
                       ? "border-[#16A34A]/60 bg-[#16A34A]/18 text-[#16A34A] dark:text-emerald-300 hover:bg-[#16A34A]/30"
                       : hasLong
-                      ? "border-[#7C3AED] bg-[#7C3AED]/85 text-white"
+                      ? FORMAT_COLOR_THEMES["Long-form"].solidCellClass
                       : hasShort
-                      ? "border-orange-500 bg-orange-500/85 text-white"
+                      ? FORMAT_COLOR_THEMES.Short.solidCellClass
                       : cell.inMonth
                       ? "border-[var(--border-card)] bg-[var(--bg-elevated)] hover:border-[#16A34A]/50"
                       : "border-transparent opacity-35"

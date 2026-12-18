@@ -104,6 +104,169 @@ function buildLocalStructuredStory(prompt: string, format: "Short" | "Long-form"
   };
 }
 
+interface GeneratedScene {
+  title: string;
+  durationSeconds: number;
+  narration: string;
+  visualDescription: string;
+  cameraMovement: string;
+  productionMethod: "Blender 3D" | "AI image generation" | "AI video generation" | "Stock footage" | "Motion graphics" | "Manual compositing";
+  aiPrompt: string;
+}
+
+interface GeneratedStory {
+  title: string;
+  format: "Short" | "Long-form";
+  category: string;
+  concept: string;
+  hook: string;
+  fullNarration: string;
+  scenes: GeneratedScene[];
+  youtubeTitle: string;
+  alternativeTitles: string;
+  youtubeDescription: string;
+  tags: string;
+  hashtags: string;
+  thumbnailPrompt: string;
+}
+
+async function generateWithGemini(
+  apiKey: string,
+  prompt: string,
+  format: "Short" | "Long-form"
+): Promise<GeneratedStory> {
+  const isShort = format === "Short";
+  const systemInstruction = `You are the lead creative writer and 3D director for "Beyond Pixels Studio" (tagline: "Think Beyond. See in 3D.").
+Audience: India, ages 16-34.
+Language: Natural conversational Hinglish (Hindi written in clean Roman script mixed with crisp English scientific/3D terms).
+Production stack: Blender 3D, After Effects, Premiere Pro, Indian male AI voiceover.
+Format requested: ${isShort ? "YouTube Short (3 to 4 punchy scenes, total ~45-55 seconds, 9:16 vertical)" : "Long-form YouTube Video (6 to 8 detailed scenes, total ~6-7 minutes, 16:9 widescreen)"}.
+
+Return ONLY valid JSON matching this exact shape:
+{
+  "title": "Short punchy story title",
+  "format": "${format}",
+  "category": "What If? | Science & Psychology | Mysteries & Future | Fictional 3D Stories",
+  "concept": "2-3 sentence summary of what the video is about and why viewers will watch till the end",
+  "hook": "Strong opening 1-2 line Hinglish hook for the first 5 seconds",
+  "scenes": [
+    {
+      "title": "Scene title",
+      "durationSeconds": ${isShort ? 15 : 55},
+      "narration": "Exact spoken Hinglish lines for this scene",
+      "visualDescription": "What the viewer sees on screen (3D models, environment, lighting, VFX)",
+      "cameraMovement": "Specific camera shot and movement (e.g. Low-angle orbital push-in, 35mm)",
+      "productionMethod": "Blender 3D",
+      "aiPrompt": "Detailed visual/reference prompt for this scene"
+    }
+  ],
+  "youtubeTitle": "High-CTR YouTube title (max 70 chars)",
+  "alternativeTitles": "2 alternative YouTube titles separated by |",
+  "youtubeDescription": "Engaging YouTube description in Hinglish/English with CTA",
+  "tags": "comma, separated, youtube, seo, tags",
+  "hashtags": "#beyondpixels #3danimation #hinglish #whatif",
+  "thumbnailPrompt": "High-contrast 3D cinematic YouTube thumbnail prompt"
+}`;
+
+  const models = [
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+  ];
+
+  let res: Response | null = null;
+  let lastErrorText = "";
+
+  for (const model of models) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+      apiKey
+    )}`;
+    const attempt = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: `Create a complete ${isShort ? "Short Video" : "Long Video"} production story for this idea:\n${prompt}`,
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.75,
+          responseMimeType: "application/json",
+        },
+      }),
+    });
+
+    if (attempt.ok) {
+      res = attempt;
+      break;
+    }
+    lastErrorText = `(${attempt.status} ${model}): ${(await attempt.text()).slice(0, 180)}`;
+  }
+
+  if (!res) {
+    throw new Error(`Gemini API error ${lastErrorText}`);
+  }
+
+  const data = (await res.json()) as {
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string }> };
+    }>;
+  };
+
+  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+  if (!rawText) {
+    throw new Error("Gemini returned an empty response.");
+  }
+
+  const cleaned = rawText
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  const parsed = JSON.parse(cleaned) as Partial<GeneratedStory>;
+  const scenes: GeneratedScene[] = Array.isArray(parsed.scenes)
+    ? parsed.scenes.map((sc, idx) => ({
+        title: sc.title || `Scene ${idx + 1}`,
+        durationSeconds: Number(sc.durationSeconds) || (isShort ? 15 : 50),
+        narration: sc.narration || "",
+        visualDescription: sc.visualDescription || "",
+        cameraMovement: sc.cameraMovement || "Smooth orbital push-in",
+        productionMethod: sc.productionMethod || "Blender 3D",
+        aiPrompt: sc.aiPrompt || "",
+      }))
+    : [];
+
+  const fullNarration =
+    parsed.fullNarration?.trim() ||
+    scenes
+      .map((sc, idx) => `[SCENE ${idx + 1} - ${sc.title.toUpperCase()}]\n${sc.narration}`)
+      .join("\n\n");
+
+  return {
+    title: parsed.title || prompt.slice(0, 60),
+    format,
+    category: parsed.category || "What If?",
+    concept: parsed.concept || "",
+    hook: parsed.hook || scenes[0]?.narration || "",
+    fullNarration,
+    scenes,
+    youtubeTitle: parsed.youtubeTitle || `${parsed.title || prompt} | Hinglish 3D`,
+    alternativeTitles: parsed.alternativeTitles || "",
+    youtubeDescription: parsed.youtubeDescription || "",
+    tags: parsed.tags || "beyond pixels studio, 3d animation, hinglish",
+    hashtags: parsed.hashtags || "#beyondpixels #3danimation #hinglish",
+    thumbnailPrompt: parsed.thumbnailPrompt || "",
+  };
+}
+
 export async function POST(req: Request) {
   try {
     const body = (await req.json()) as AIStoryRequest;
@@ -117,8 +280,25 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Please enter a story prompt." }, { status: 400 });
     }
 
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (apiKey) {
+      try {
+        const generated = await generateWithGemini(apiKey, prompt, format);
+        return NextResponse.json({ ok: true, source: "gemini", story: generated });
+      } catch (geminiErr) {
+        console.error("Gemini generation failed, falling back to local:", geminiErr);
+        const fallback = buildLocalStructuredStory(prompt, format);
+        return NextResponse.json({
+          ok: true,
+          source: "local",
+          warning: geminiErr instanceof Error ? geminiErr.message : "Gemini fallback",
+          story: fallback,
+        });
+      }
+    }
+
     const generated = buildLocalStructuredStory(prompt, format);
-    return NextResponse.json({ ok: true, story: generated });
+    return NextResponse.json({ ok: true, source: "local", story: generated });
   } catch {
     return NextResponse.json({ error: "Failed to generate story." }, { status: 500 });
   }

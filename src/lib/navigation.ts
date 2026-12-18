@@ -36,4 +36,12 @@ export const NAV_ITEMS: NavItem[] = [
     group: "Workspace",
     description: "Completed & uploaded videos archive",
   },
+  {
+    id: "settings",
+    label: "Settings",
+    shortLabel: "Settings",
+    href: "/settings",
+    group: "Workspace",
+    description: "Account passwords, preferences & Supabase status",
+  },
 ];

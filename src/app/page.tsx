@@ -10,7 +10,8 @@ import {
   Film,
   Smartphone,
 } from "lucide-react";
-import { useStudio } from "@/context/StudioContext";
+import { AdminViewFilter, useStudio } from "@/context/StudioContext";
+import { FORMAT_COLOR_THEMES } from "@/lib/formatColors";
 import {
   Card,
   PageHeader,
@@ -27,7 +28,15 @@ function formatYMD(d: Date) {
 }
 
 export default function DashboardPage() {
-  const { state, hydrated, isStoryCompleted } = useStudio();
+  const {
+    state,
+    hydrated,
+    isStoryCompleted,
+    isAdmin,
+    adminViewFilter,
+    setAdminViewFilter,
+    isVisibleToViewer,
+  } = useStudio();
 
   const [todayDate, setTodayDate] = useState<Date>(() => new Date(2026, 11, 18));
   const todayYMD = useMemo(() => formatYMD(todayDate), [todayDate]);
@@ -48,30 +57,34 @@ export default function DashboardPage() {
     };
   }, []);
 
-  // Filter stories by format (both upcoming and completed appear on calendar, with distinct colors)
+  // Filter stories by owner visibility and format
+  const visibleStories = useMemo(() => {
+    return state.stories.filter((s) => isVisibleToViewer(s.createdBy));
+  }, [state.stories, isVisibleToViewer]);
+
   const calendarStories = useMemo(() => {
-    return state.stories.filter((s) => {
+    return visibleStories.filter((s) => {
       if (formatFilter !== "ALL" && s.format !== formatFilter) return false;
       return true;
     });
-  }, [state.stories, formatFilter]);
+  }, [visibleStories, formatFilter]);
 
   const completedCount = useMemo(
-    () => state.stories.filter((s) => isStoryCompleted(s.id)).length,
-    [state.stories, isStoryCompleted]
+    () => visibleStories.filter((s) => isStoryCompleted(s.id)).length,
+    [visibleStories, isStoryCompleted]
   );
 
   const nextShort = useMemo(() => {
-    return state.stories
+    return visibleStories
       .filter((s) => !isStoryCompleted(s.id) && s.format === "Short" && s.uploadDate)
       .sort((a, b) => (a.uploadDate || "").localeCompare(b.uploadDate || ""))[0] ?? null;
-  }, [state.stories, isStoryCompleted]);
+  }, [visibleStories, isStoryCompleted]);
 
   const nextLong = useMemo(() => {
-    return state.stories
+    return visibleStories
       .filter((s) => !isStoryCompleted(s.id) && s.format === "Long-form" && s.uploadDate)
       .sort((a, b) => (a.uploadDate || "").localeCompare(b.uploadDate || ""))[0] ?? null;
-  }, [state.stories, isStoryCompleted]);
+  }, [visibleStories, isStoryCompleted]);
 
   // Current week quota (Sun-Sat containing today) for upcoming videos
   const thisWeekStats = useMemo(() => {
@@ -82,7 +95,7 @@ export default function DashboardPage() {
     end.setDate(start.getDate() + 6);
     end.setHours(23, 59, 59, 999);
 
-    const active = state.stories.filter((s) => !isStoryCompleted(s.id) && s.uploadDate);
+    const active = visibleStories.filter((s) => !isStoryCompleted(s.id) && s.uploadDate);
     let shorts = 0;
     let longs = 0;
     for (const s of active) {
@@ -155,15 +168,34 @@ export default function DashboardPage() {
         }
       />
 
+      {/* Admin Only: Switch View Between All Team, Yuvraj, Shuvashish, and Advit */}
+      {isAdmin && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[20px] border border-[#2563EB]/25 bg-[#2563EB]/6 px-4 py-2.5">
+          <span className="text-xs font-bold uppercase tracking-wider text-[#2563EB] dark:text-[#93C5FD]">
+            Admin View
+          </span>
+          <PillNav
+            activeKey={adminViewFilter}
+            onSelect={(k) => setAdminViewFilter(k as AdminViewFilter)}
+            items={[
+              { key: "ALL", label: "All Team" },
+              { key: "Yuvraj", label: "Yuvraj" },
+              { key: "Shuvashish", label: "Shuvashish" },
+              { key: "Advit", label: "Advit" },
+            ]}
+          />
+        </div>
+      )}
+
       {/* Next Up Focus Strip (1-glance summary before the Calendar) */}
       {(nextShort || nextLong) && (
         <div className="grid gap-3 sm:grid-cols-2">
           <Link
             href={nextLong ? `/stories/${nextLong.id}` : "/stories"}
-            className="flex items-center justify-between gap-3 rounded-[20px] border border-[#7C3AED]/35 bg-[#7C3AED]/10 px-4 py-3 transition hover:border-[#7C3AED]"
+            className={`flex items-center justify-between gap-3 rounded-[20px] border px-4 py-3 transition ${FORMAT_COLOR_THEMES["Long-form"].softLinkClass}`}
           >
             <div className="min-w-0">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[#7C3AED] dark:text-violet-300">
+              <div className={`text-[10px] font-bold uppercase tracking-wider ${FORMAT_COLOR_THEMES["Long-form"].accentTextClass}`}>
                 Next Upcoming Long Video
               </div>
               <div className="mt-0.5 truncate font-heading text-sm font-bold text-[var(--text-primary)]">
@@ -171,7 +203,7 @@ export default function DashboardPage() {
               </div>
             </div>
             {nextLong?.uploadDate && (
-              <span className="shrink-0 rounded-full bg-[#7C3AED] px-2.5 py-1 font-mono text-[11px] font-bold text-white">
+              <span className={`shrink-0 rounded-full px-2.5 py-1 font-mono text-[11px] font-bold ${FORMAT_COLOR_THEMES["Long-form"].datePillClass}`}>
                 {nextLong.uploadDate}
               </span>
             )}
@@ -179,10 +211,10 @@ export default function DashboardPage() {
 
           <Link
             href={nextShort ? `/stories/${nextShort.id}` : "/stories"}
-            className="flex items-center justify-between gap-3 rounded-[20px] border border-orange-500/35 bg-orange-500/10 px-4 py-3 transition hover:border-orange-500"
+            className={`flex items-center justify-between gap-3 rounded-[20px] border px-4 py-3 transition ${FORMAT_COLOR_THEMES.Short.softLinkClass}`}
           >
             <div className="min-w-0">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-orange-600 dark:text-orange-300">
+              <div className={`text-[10px] font-bold uppercase tracking-wider ${FORMAT_COLOR_THEMES.Short.accentTextClass}`}>
                 Next Upcoming Short Video
               </div>
               <div className="mt-0.5 truncate font-heading text-sm font-bold text-[var(--text-primary)]">
@@ -190,7 +222,7 @@ export default function DashboardPage() {
               </div>
             </div>
             {nextShort?.uploadDate && (
-              <span className="shrink-0 rounded-full bg-orange-500 px-2.5 py-1 font-mono text-[11px] font-bold text-white">
+              <span className={`shrink-0 rounded-full px-2.5 py-1 font-mono text-[11px] font-bold ${FORMAT_COLOR_THEMES.Short.datePillClass}`}>
                 {nextShort.uploadDate}
               </span>
             )}
@@ -245,10 +277,10 @@ export default function DashboardPage() {
             <span className="h-2.5 w-2.5 rounded-full bg-[#2563EB]" /> Today (Blue)
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#7C3AED]" /> Upcoming Long Video (Purple)
+            <span className={`h-2.5 w-2.5 rounded-full ${FORMAT_COLOR_THEMES["Long-form"].dotClass}`} /> Upcoming Long Video (Purple)
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-orange-500" /> Upcoming Short Video (Orange)
+            <span className={`h-2.5 w-2.5 rounded-full ${FORMAT_COLOR_THEMES.Short.dotClass}`} /> Upcoming Short Video (Orange)
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-[#DC2626]" /> Past Completed (Red)
@@ -289,9 +321,9 @@ export default function DashboardPage() {
             const pastCompleted = isPast && onlyCompleted;
 
             const cellBgClass = upcomingLong
-              ? "border-[#7C3AED] bg-[#7C3AED] text-white shadow-md shadow-[#7C3AED]/20"
+              ? FORMAT_COLOR_THEMES["Long-form"].solidCellClass
               : upcomingShort
-              ? "border-orange-500 bg-orange-500 text-white shadow-md shadow-orange-500/20"
+              ? FORMAT_COLOR_THEMES.Short.solidCellClass
               : pastCompleted
               ? "border-[#DC2626] bg-[#DC2626] text-white shadow-md shadow-[#DC2626]/20"
               : onlyCompleted

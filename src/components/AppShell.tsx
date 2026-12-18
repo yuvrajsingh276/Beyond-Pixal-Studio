@@ -48,7 +48,7 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [pathname, setPathname] = useState("/");
-  const { state, activeRole } = useStudio();
+  const { state, activeRole, supabaseConnected } = useStudio();
   const { logout, user } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -126,8 +126,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="flex items-center justify-between rounded-full border border-[var(--border-card)] bg-[var(--bg-elevated)] px-3 py-2 text-xs font-medium text-[var(--text-muted)] transition hover:border-[#2563EB]/40 hover:text-[var(--text-primary)]"
           >
             <span className="flex items-center gap-1.5">
-              <HardDrive className="h-3.5 w-3.5 text-[#16A34A]" />
-              Local Ready
+              <HardDrive className={`h-3.5 w-3.5 ${supabaseConnected ? "text-[#16A34A]" : "text-[#2563EB]"}`} />
+              {supabaseConnected ? "Supabase Connected" : "Local Ready"}
             </span>
             <span className="font-mono text-[10px] font-semibold text-[#2563EB] dark:text-[#93C5FD]">
               {activeRole}

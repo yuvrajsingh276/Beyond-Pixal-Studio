@@ -191,6 +191,7 @@ export interface ProductionAssignment {
 export interface BlueprintStory {
   id: string;
   code: string;
+  createdBy?: string;
   title: string;
   alternativeTitles: string;
   coverImageUrl?: string;

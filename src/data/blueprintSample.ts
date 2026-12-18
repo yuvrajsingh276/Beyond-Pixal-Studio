@@ -111,12 +111,17 @@ export function createEmptyPart(partNumber: number, title = `Part ${partNumber}`
   };
 }
 
-export function createEmptyBlueprint(code: string, format: VideoFormat = "Short"): BlueprintStory {
+export function createEmptyBlueprint(
+  code: string,
+  format: VideoFormat = "Short",
+  createdBy = "Yuvraj"
+): BlueprintStory {
   const now = new Date().toISOString();
   const part = createEmptyPart(1, "Part 1 — Hook & Setup");
   return {
     id: `bp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     code,
+    createdBy,
     title: "Untitled Story Blueprint",
     alternativeTitles: "",
     shortDescription: "",

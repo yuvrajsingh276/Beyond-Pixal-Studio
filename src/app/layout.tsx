@@ -57,11 +57,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${plusJakarta.variable} ${dmSans.variable} ${notoDevanagari.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
       <body className="min-h-full bg-[var(--bg-page)] text-[var(--text-primary)]">
-        <StudioProvider>
-          <AuthGate>
+        <AuthGate>
+          <StudioProvider>
             <AppShell>{children}</AppShell>
-          </AuthGate>
-        </StudioProvider>
+          </StudioProvider>
+        </AuthGate>
       </body>
     </html>
   );

@@ -71,6 +71,7 @@ export interface Story {
   uploadDate?: string;
   shortsPlanned?: number;
   isCompleted?: boolean;
+  createdBy?: string;
   researchSourceIds: string[];
   fullScript: string;
   scenes: StoryScene[];
@@ -244,6 +245,7 @@ export interface CalendarEvent {
   pillar: ContentPillar;
   status: "Planned" | "In Progress" | "Done";
   relatedId?: string;
+  createdBy?: string;
   isSample?: boolean;
 }
 

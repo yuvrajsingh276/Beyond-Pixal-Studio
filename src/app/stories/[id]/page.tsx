@@ -2,7 +2,7 @@
 
 import React, { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   BookOpen,
@@ -15,8 +15,10 @@ import {
   PlaySquare,
   RotateCcw,
   Smartphone,
+  Trash2,
 } from "lucide-react";
 import { useStudio } from "@/context/StudioContext";
+import { getFormatTheme } from "@/lib/formatColors";
 import { BlueprintStory } from "@/types/blueprint";
 import {
   Badge,
@@ -32,10 +34,22 @@ import { BorderGlow } from "@/components/reactbits";
 
 function StoryDetailContent() {
   const params = useParams<{ id: string }>();
-  const { state, hydrated, isStoryCompleted, setEpisodeCompleted, canEdit } = useStudio();
+  const router = useRouter();
+  const {
+    state,
+    hydrated,
+    isStoryCompleted,
+    setEpisodeCompleted,
+    deleteStory,
+    canEdit,
+    isAdmin,
+    currentUser,
+    isVisibleToViewer,
+  } = useStudio();
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
-  const story = state.stories.find((s) => s.id === params?.id);
+  const rawStory = state.stories.find((s) => s.id === params?.id);
+  const story = rawStory && isVisibleToViewer(rawStory.createdBy) ? rawStory : undefined;
 
   const matchingBp = useMemo(() => {
     if (!hydrated || !story || typeof window === "undefined") return null;
@@ -152,6 +166,21 @@ function StoryDetailContent() {
           <Link href="/stories" className={secondaryBtnClass + " min-h-[40px] px-3.5 text-xs"}>
             Edit in New Story
           </Link>
+          {canEdit && (isAdmin || !story.createdBy || story.createdBy === currentUser) && (
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(`Delete "${story.title}" permanently?`)) {
+                  deleteStory(story.id);
+                  router.push("/");
+                }
+              }}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#DC2626]/35 bg-[#DC2626]/8 px-3.5 text-xs font-semibold text-[#DC2626] transition hover:bg-[#DC2626]/15"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete Video
+            </button>
+          )}
         </div>
       </div>
 
@@ -161,7 +190,9 @@ function StoryDetailContent() {
         badge={
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="blue">{story.code}</Badge>
-            <Badge variant={story.format === "Long-form" ? "purple" : "amber"}>
+            <span
+              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getFormatTheme(story.format).badgeClass}`}
+            >
               {story.format === "Long-form" ? (
                 <span className="inline-flex items-center gap-1">
                   <Film className="h-3 w-3" /> Long Video
@@ -171,7 +202,7 @@ function StoryDetailContent() {
                   <Smartphone className="h-3 w-3" /> Short Video
                 </span>
               )}
-            </Badge>
+            </span>
             <Badge variant={completed ? "default" : "green"}>
               {completed ? "Completed" : "Upcoming"}
             </Badge>

@@ -1,10 +1,5 @@
 import { NextResponse } from "next/server";
-
-const USER_PASSWORDS = (): Record<string, string> => ({
-  Yuvraj: process.env.YUVRAJ_PASSWORD || "yuvraj123",
-  Shuvashish: process.env.SHUVASHISH_PASSWORD || "shuvashish123",
-  Advit: process.env.ADVIT_PASSWORD || "advit123",
-});
+import { isValidStudioUser, verifyUserPassword } from "@/lib/authPasswords";
 
 export async function POST(req: Request) {
   try {
@@ -12,12 +7,16 @@ export async function POST(req: Request) {
     const username = (body.username ?? "").trim();
     const password = body.password ?? "";
 
-    const map = USER_PASSWORDS();
-    const expectedPass = map[username];
-
-    if (expectedPass && password === expectedPass) {
+    if (isValidStudioUser(username) && (await verifyUserPassword(username, password))) {
       const role = username === "Yuvraj" ? "Admin" : "Editor";
-      return NextResponse.json({ ok: true, username, role });
+      const res = NextResponse.json({ ok: true, username, role });
+      res.cookies.set("bps_user", username, {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 30,
+      });
+      return res;
     }
 
     return NextResponse.json(

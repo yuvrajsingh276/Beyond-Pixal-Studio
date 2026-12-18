@@ -3,8 +3,11 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { ContentPillar, Story, StudioState, UserRole, VideoFormat } from "@/types/studio";
 import { INITIAL_STUDIO_STATE } from "@/data/sampleData";
+import { useAuth } from "@/components/AuthGate";
 
 const STORAGE_KEY = "beyond_pixels_studio_v3";
+
+export type AdminViewFilter = "ALL" | "Yuvraj" | "Shuvashish" | "Advit";
 
 export interface QuickIdeaInput {
   title: string;
@@ -32,6 +35,7 @@ interface StudioContextValue {
   suggestNextSlotDate: (format: VideoFormat, afterDateYMD?: string) => string;
   createCompletedStoryToCalendar: (input: AutoScheduleStoryInput) => { storyId: string; date: string };
   setEpisodeCompleted: (storyId: string, completed: boolean) => void;
+  deleteStory: (storyId: string) => void;
   isStoryCompleted: (storyId: string) => boolean;
   resetToSample: () => void;
   clearAllData: () => void;
@@ -40,6 +44,12 @@ interface StudioContextValue {
   canEdit: boolean;
   canManageTeam: boolean;
   activeRole: UserRole;
+  currentUser: string;
+  isAdmin: boolean;
+  adminViewFilter: AdminViewFilter;
+  setAdminViewFilter: (filter: AdminViewFilter) => void;
+  isVisibleToViewer: (createdBy?: string) => boolean;
+  supabaseConnected: boolean;
 }
 
 const StudioContext = createContext<StudioContextValue | null>(null);
@@ -59,8 +69,14 @@ const EMPTY_STATE: StudioState = {
 };
 
 export function StudioProvider({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  const currentUser = user || "Yuvraj";
+  const isAdmin = currentUser === "Yuvraj";
+  const [adminViewFilter, setAdminViewFilter] = useState<AdminViewFilter>("ALL");
+
   const [state, setState] = useState<StudioState>(EMPTY_STATE);
   const [hydrated, setHydrated] = useState(false);
+  const [supabaseConnected, setSupabaseConnected] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -98,6 +114,53 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       // Handle quota exceeded gracefully
     }
   }, [state, hydrated]);
+
+  // Check Supabase connection and hydrate stories from cloud when configured
+  useEffect(() => {
+    if (!hydrated || !user) return;
+    let cancelled = false;
+
+    fetch("/api/supabase/status")
+      .then((r) => r.json())
+      .then(async (status: { connected?: boolean }) => {
+        if (cancelled || !status?.connected) return;
+        setSupabaseConnected(true);
+        const syncRes = await fetch("/api/studio/sync");
+        if (!syncRes.ok || cancelled) return;
+        const syncData = (await syncRes.json()) as {
+          configured?: boolean;
+          stories?: Story[] | null;
+        };
+        if (!cancelled && syncData?.configured && Array.isArray(syncData.stories) && syncData.stories.length > 0) {
+          setState((prev) => ({
+            ...prev,
+            stories: syncData.stories as Story[],
+          }));
+        }
+      })
+      .catch(() => {
+        // Stay on local storage when offline or unconfigured
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, user]);
+
+  // Sync stories to Supabase when connected
+  useEffect(() => {
+    if (!hydrated || !supabaseConnected || !user) return;
+    const timer = setTimeout(() => {
+      fetch("/api/studio/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stories: state.stories }),
+      }).catch(() => {
+        // Non-fatal: localStorage remains up to date
+      });
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [state.stories, hydrated, supabaseConnected, user]);
 
   const updateState = useCallback(
     (
@@ -169,9 +232,21 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const activeRole = state.settings.activeRole ?? "OWNER";
-  const canEdit = activeRole !== "VIEWER";
-  const canManageTeam = activeRole === "OWNER" || activeRole === "ADMIN";
+  const activeRole = isAdmin ? "OWNER" : "EDITOR";
+  const canEdit = true;
+  const canManageTeam = isAdmin;
+
+  const isVisibleToViewer = useCallback(
+    (createdBy?: string) => {
+      const owner = createdBy || "Yuvraj";
+      if (!isAdmin) {
+        return owner === currentUser;
+      }
+      if (adminViewFilter === "ALL") return true;
+      return owner === adminViewFilter;
+    },
+    [isAdmin, currentUser, adminViewFilter]
+  );
 
   const isStoryCompleted = useCallback(
     (storyId: string) => {
@@ -289,6 +364,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         uploadDate: targetDate,
         shortsPlanned: input.format === "Short" ? 1 : 0,
         isCompleted: false,
+        createdBy: currentUser,
         researchSourceIds: [],
         fullScript: input.notes.trim(),
         scenes: [
@@ -323,6 +399,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         pillar: "What If?" as const,
         status: "Planned" as const,
         relatedId: storyId,
+        createdBy: currentUser,
       };
 
       updateState(
@@ -340,7 +417,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
 
       return { storyId, date: targetDate };
     },
-    [state.stories.length, state.strategy.targetAudience, state.strategy.voiceStyle, suggestNextSlotDate, updateState]
+    [currentUser, state.stories.length, state.strategy.targetAudience, state.strategy.voiceStyle, suggestNextSlotDate, updateState]
   );
 
   const addIdeaWithCalendar = useCallback(
@@ -489,6 +566,39 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
     [updateState]
   );
 
+  const deleteStory = useCallback(
+    (storyId: string) => {
+      const target = state.stories.find((s) => s.id === storyId);
+      if (target && !isAdmin && target.createdBy && target.createdBy !== currentUser) {
+        return;
+      }
+
+      updateState(
+        (prev) => ({
+          ...prev,
+          stories: prev.stories.filter((s) => s.id !== storyId),
+          calendar: prev.calendar.filter((c) => c.relatedId !== storyId),
+          projects: prev.projects.filter((p) => p.storyId !== storyId),
+          publishing: prev.publishing.filter((pub) => pub.storyId !== storyId),
+        }),
+        {
+          action: `Deleted story ${target?.title || storyId}`,
+          module: "Stories",
+          target: storyId,
+        }
+      );
+
+      if (supabaseConnected) {
+        fetch("/api/studio/sync", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ storyId }),
+        }).catch(() => {});
+      }
+    },
+    [state.stories, isAdmin, currentUser, updateState, supabaseConnected]
+  );
+
   return (
     <StudioContext.Provider
       value={{
@@ -500,6 +610,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         suggestNextSlotDate,
         createCompletedStoryToCalendar,
         setEpisodeCompleted,
+        deleteStory,
         isStoryCompleted,
         resetToSample,
         clearAllData,
@@ -508,6 +619,12 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         canEdit,
         canManageTeam,
         activeRole,
+        currentUser,
+        isAdmin,
+        adminViewFilter,
+        setAdminViewFilter,
+        isVisibleToViewer,
+        supabaseConnected,
       }}
     >
       {children}
