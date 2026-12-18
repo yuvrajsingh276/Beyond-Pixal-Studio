@@ -1,0 +1,39 @@
+export type NavGroup = "Workspace";
+
+export interface NavItem {
+  id: string;
+  label: string;
+  shortLabel: string;
+  href: string;
+  group: NavGroup;
+  description: string;
+}
+
+export const NAV_GROUPS: NavGroup[] = ["Workspace"];
+
+export const NAV_ITEMS: NavItem[] = [
+  {
+    id: "dashboard",
+    label: "Dashboard",
+    shortLabel: "Dashboard",
+    href: "/",
+    group: "Workspace",
+    description: "Complete calendar with today & upcoming videos",
+  },
+  {
+    id: "stories",
+    label: "New Story",
+    shortLabel: "New Story",
+    href: "/stories",
+    group: "Workspace",
+    description: "Write a story & auto-schedule to next open date",
+  },
+  {
+    id: "completed",
+    label: "Complete Video",
+    shortLabel: "Complete",
+    href: "/completed",
+    group: "Workspace",
+    description: "Completed & uploaded videos archive",
+  },
+];

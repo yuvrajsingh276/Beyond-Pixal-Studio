@@ -1,0 +1,191 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-page: #F3F5F9;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #F8FAFC;
+  --border-card: #E2E8F0;
+  --border-strong: #CBD5E1;
+  --text-primary: #0F172A;
+  --text-muted: #475569;
+  --brand-cobalt: #2563EB;
+  --brand-cobalt-deep: #1E3A8A;
+  --brand-emerald: #16A34A;
+  --brand-crimson: #DC2626;
+}
+
+html.dark {
+  --bg-page: #0C0B10;
+  --bg-card: #121118;
+  --bg-elevated: #201E29;
+  --border-card: #22202B;
+  --border-strong: #2E2B3A;
+  --text-primary: #F4F3F8;
+  --text-muted: #8F8C9E;
+}
+
+@theme inline {
+  --color-background: var(--bg-page);
+  --color-foreground: var(--text-primary);
+  --color-surface: var(--bg-card);
+  --color-elevated: var(--bg-elevated);
+  --color-muted-text: var(--text-muted);
+  --font-sans: var(--font-dm-sans), var(--font-devanagari), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
+}
+
+html,
+body {
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+body {
+  font-family: var(--font-sans);
+}
+
+h1, h2, h3, h4, .font-heading {
+  font-family: var(--font-heading);
+  letter-spacing: -0.02em;
+}
+
+.font-mono, .tabular-nums {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.3);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(37, 99, 235, 0.55);
+}
+
+/* Touch-friendly input focus */
+input, textarea, select {
+  font-size: 16px;
+}
+
+@media (min-width: 768px) {
+  input, textarea, select {
+    font-size: 14px;
+  }
+}
+
+/* ============================================================================
+   Hover-Only Light Ray Pill Buttons (@property --gk-ray-angle)
+   ============================================================================ */
+@property --gk-ray-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes gk-ray-spin {
+  to {
+    --gk-ray-angle: 360deg;
+  }
+}
+
+.gk-btn-primary,
+.gk-btn-pdf,
+.gk-btn-whatsapp,
+.gk-btn-secondary {
+  position: relative;
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 9999px;
+  padding: 0.625rem 1.25rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+.gk-btn-primary:active,
+.gk-btn-pdf:active,
+.gk-btn-whatsapp:active,
+.gk-btn-secondary:active {
+  transform: scale(0.985);
+}
+
+.gk-btn-primary:disabled,
+.gk-btn-pdf:disabled,
+.gk-btn-whatsapp:disabled,
+.gk-btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.gk-btn-primary,
+.gk-btn-pdf,
+.gk-btn-whatsapp {
+  color: #ffffff;
+  border: 1.5px solid transparent;
+  background-clip: padding-box, border-box;
+  background-origin: padding-box, border-box;
+}
+
+.gk-btn-primary {
+  background-image:
+    linear-gradient(135deg, #2563EB, #1E3A8A),
+    conic-gradient(from var(--gk-ray-angle), transparent 65%, rgba(147, 197, 253, 0.95) 82%, transparent 100%);
+  box-shadow: 0 8px 20px -8px rgba(37, 99, 235, 0.55);
+}
+
+.gk-btn-pdf {
+  background-image:
+    linear-gradient(135deg, #DC2626, #991B1B),
+    conic-gradient(from var(--gk-ray-angle), transparent 65%, rgba(252, 165, 165, 0.95) 82%, transparent 100%);
+  box-shadow: 0 8px 20px -8px rgba(220, 38, 38, 0.5);
+}
+
+.gk-btn-whatsapp {
+  background-image:
+    linear-gradient(135deg, #16A34A, #15803D),
+    conic-gradient(from var(--gk-ray-angle), transparent 65%, rgba(134, 239, 172, 0.95) 82%, transparent 100%);
+  box-shadow: 0 8px 20px -8px rgba(22, 163, 74, 0.5);
+}
+
+.gk-btn-primary:hover,
+.gk-btn-primary:focus-visible,
+.gk-btn-pdf:hover,
+.gk-btn-pdf:focus-visible,
+.gk-btn-whatsapp:hover,
+.gk-btn-whatsapp:focus-visible {
+  animation: gk-ray-spin 1.8s linear infinite;
+}
+
+.gk-btn-secondary {
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-card);
+}
+
+.gk-btn-secondary:hover,
+.gk-btn-secondary:focus-visible {
+  border-color: rgba(37, 99, 235, 0.45);
+  background-color: var(--bg-elevated);
+}

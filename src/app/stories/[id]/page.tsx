@@ -1,0 +1,436 @@
+"use client";
+
+import React, { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import {
+  ArrowLeft,
+  BookOpen,
+  CalendarDays,
+  CheckCircle2,
+  Copy,
+  Eye,
+  Film,
+  Image as ImageIcon,
+  Mic,
+  PlaySquare,
+  RotateCcw,
+  Smartphone,
+} from "lucide-react";
+import { useStudio } from "@/context/StudioContext";
+import { BlueprintStory } from "@/types/blueprint";
+import {
+  Badge,
+  Card,
+  EmptyState,
+  PageHeader,
+  SampleBadge,
+  inputClass,
+  labelClass,
+  secondaryBtnClass,
+} from "@/components/ui/StudioUI";
+import { BorderGlow } from "@/components/reactbits";
+
+function StoryDetailContent() {
+  const params = useParams<{ id: string }>();
+  const { state, hydrated, isStoryCompleted, setEpisodeCompleted, canEdit } = useStudio();
+  const [matchingBp, setMatchingBp] = useState<BlueprintStory | null>(null);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  const story = state.stories.find((s) => s.id === params?.id);
+
+  useEffect(() => {
+    if (!story) return;
+    try {
+      const raw = window.localStorage.getItem("bps_blueprints_v1");
+      if (raw) {
+        const bps = JSON.parse(raw) as BlueprintStory[];
+        const found =
+          bps.find(
+            (b) =>
+              b.title.trim().toLowerCase() === story.title.trim().toLowerCase() ||
+              b.code === story.code
+          ) ?? null;
+        setMatchingBp(found);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [story]);
+
+  const handleCopy = async (key: string, val: string) => {
+    if (!val) return;
+    await navigator.clipboard.writeText(val);
+    setCopiedField(key);
+    setTimeout(() => setCopiedField(null), 1800);
+  };
+
+  if (!hydrated) {
+    return (
+      <div className="space-y-4 animate-pulse">
+        <div className="h-10 w-64 rounded-xl bg-[var(--bg-card)]" />
+        <div className="h-64 rounded-[20px] bg-[var(--bg-card)]" />
+      </div>
+    );
+  }
+
+  if (!story) {
+    return (
+      <EmptyState
+        icon={<Film className="h-6 w-6" />}
+        title="Video not found"
+        description="This video story could not be found in your workspace."
+        action={
+          <Link href="/" className={secondaryBtnClass}>
+            <ArrowLeft className="h-4 w-4" />
+            Back to Dashboard Calendar
+          </Link>
+        }
+      />
+    );
+  }
+
+  const completed = isStoryCompleted(story.id);
+  const fullNarration =
+    matchingBp?.script.fullNarration || story.fullScript || story.logline || "";
+  const hookText = matchingBp?.script.hook || "";
+  const wordCount = fullNarration.trim() ? fullNarration.trim().split(/\s+/).length : 0;
+  const readMins = Math.max(1, Math.round(wordCount / 130));
+
+  const scenesToDisplay = matchingBp
+    ? matchingBp.parts.flatMap((p) =>
+        p.scenes.map((sc) => ({
+          id: sc.id,
+          sceneNumber: sc.sceneNumber,
+          title: sc.title,
+          durationSeconds: sc.durationSeconds,
+          visual: sc.visualDescription,
+          camera: sc.cameraMovement,
+          audio: sc.soundDesign.backgroundMusic || sc.soundDesign.soundEffects,
+          method: sc.productionMethod,
+          start: sc.startTimestamp,
+          end: sc.endTimestamp,
+        }))
+      )
+    : story.scenes.map((sc) => ({
+        id: sc.id,
+        sceneNumber: sc.sceneNumber,
+        title: `Scene ${sc.sceneNumber}`,
+        durationSeconds: sc.durationSeconds,
+        visual: sc.visualDirection,
+        camera: sc.camera,
+        audio: sc.audio,
+        method: "Blender 3D",
+        start: "",
+        end: "",
+      }));
+
+  const ytTitle =
+    matchingBp?.publishing.videoTitle || `${story.title} (3D Simulation) | Hinglish`;
+  const ytAltTitles = matchingBp?.publishing.alternativeTitles || "";
+  const ytDesc =
+    matchingBp?.publishing.description ||
+    story.logline ||
+    "Think Beyond. See in 3D.";
+  const ytTags =
+    matchingBp?.publishing.tags ||
+    `${story.title.toLowerCase()}, hinglish, 3d animation, beyond pixels studio`;
+  const ytHashtags =
+    matchingBp?.publishing.hashtags || "#beyondpixels #3danimation #hinglish";
+  const ytPlaylist = matchingBp?.publishing.playlist || "What If? — 3D Simulations";
+  const ytStatus = matchingBp?.publishing.publishingStatus || (completed ? "Published" : "Scheduled");
+  const thumbPrompt = matchingBp?.publishing.thumbnailPrompt || "";
+  const thumbUrl = matchingBp?.publishing.thumbnailDataUrl;
+
+  return (
+    <div className="space-y-6">
+      {/* Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link href="/" className={secondaryBtnClass + " min-h-[40px] px-3.5 text-xs"}>
+          <ArrowLeft className="h-4 w-4" />
+          Back to Dashboard Calendar
+        </Link>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-1.5 font-mono text-xs font-semibold text-[var(--text-primary)]">
+            <CalendarDays className="h-3.5 w-3.5 text-[#2563EB]" />
+            {story.uploadDate || "Unscheduled"}
+          </span>
+          <Link href="/stories" className={secondaryBtnClass + " min-h-[40px] px-3.5 text-xs"}>
+            Edit in New Story
+          </Link>
+        </div>
+      </div>
+
+      <PageHeader
+        title={story.title}
+        subtitle="Structured exactly like New Story: Story Concept · Full Narration & Visuals · YouTube Details."
+        badge={
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="blue">{story.code}</Badge>
+            <Badge variant={story.format === "Long-form" ? "purple" : "amber"}>
+              {story.format === "Long-form" ? (
+                <span className="inline-flex items-center gap-1">
+                  <Film className="h-3 w-3" /> Long Video
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1">
+                  <Smartphone className="h-3 w-3" /> Short Video
+                </span>
+              )}
+            </Badge>
+            <Badge variant={completed ? "default" : "green"}>
+              {completed ? "Completed" : "Upcoming"}
+            </Badge>
+            {story.isSample && <SampleBadge />}
+          </div>
+        }
+      />
+
+      {/* 1. TOP: STORY KYA HAI (Story Concept) */}
+      <BorderGlow>
+        <Card className="p-5 sm:p-6 border-0 space-y-3">
+          <div className="flex items-center gap-2">
+            <BookOpen className="h-4 w-4 text-[#2769E8]" />
+            <span className="font-heading text-sm font-bold uppercase tracking-wider text-[#2769E8] dark:text-[#93C5FD]">
+              Story Kya Hai (Story Concept)
+            </span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className={labelClass}>Story Title</label>
+              <input className={inputClass + " font-heading font-semibold"} readOnly value={story.title} />
+            </div>
+            <div>
+              <label className={labelClass}>Category & Target Audience</label>
+              <input
+                className={inputClass}
+                readOnly
+                value={`${story.pillar} — ${story.targetAudience}`}
+              />
+            </div>
+          </div>
+          <div>
+            <label className={labelClass}>Story Concept / Summary</label>
+            <div className="rounded-xl border border-[var(--border-card)] bg-[var(--bg-elevated)] p-3.5 text-sm text-[var(--text-primary)] leading-relaxed">
+              {matchingBp?.fullConcept || story.logline || "No concept summary added."}
+            </div>
+          </div>
+        </Card>
+      </BorderGlow>
+
+      {/* 2. MIDDLE SPLIT: LEFT PURA NARRATION | RIGHT VISUAL KYA-KYA AAYEGA */}
+      <div className="grid gap-5 lg:grid-cols-12">
+        {/* LEFT: PURA NARRATION */}
+        <Card className="p-5 sm:p-6 space-y-4 lg:col-span-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Mic className="h-4 w-4 text-[#2769E8]" />
+              <h2 className="font-heading text-base font-bold text-[var(--text-primary)]">
+                Pura Narration (Full Script)
+              </h2>
+            </div>
+            <span className="font-mono text-[11px] text-[var(--text-muted)]">
+              {wordCount} words · ~{readMins} min read
+            </span>
+          </div>
+
+          {hookText && (
+            <div>
+              <label className={labelClass}>Hook (Opening Line)</label>
+              <div className="rounded-xl border border-[var(--border-card)] bg-[var(--bg-elevated)] p-3 text-sm text-[var(--text-primary)]">
+                {hookText}
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label className={labelClass}>Full Narration Script</label>
+            <div className="min-h-[300px] max-h-[440px] overflow-y-auto rounded-xl border border-[var(--border-card)] bg-[var(--bg-elevated)] p-4 text-sm leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap">
+              {fullNarration || "No narration written yet."}
+            </div>
+          </div>
+        </Card>
+
+        {/* RIGHT: VISUAL KYA-KYA AAYEGA */}
+        <Card className="p-5 sm:p-6 space-y-4 lg:col-span-6">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Eye className="h-4 w-4 text-[#3924A5] dark:text-[#BEB2FF]" />
+              <h2 className="font-heading text-base font-bold text-[var(--text-primary)]">
+                Visual Kya-Kya Aayega ({scenesToDisplay.length} Scenes)
+              </h2>
+            </div>
+          </div>
+
+          <div className="space-y-3 max-h-[460px] overflow-y-auto pr-1">
+            {scenesToDisplay.map((sc) => (
+              <div
+                key={sc.id}
+                className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-elevated)] p-3.5 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#2769E8] font-mono text-xs font-bold text-white">
+                      {sc.sceneNumber}
+                    </span>
+                    <span className="font-heading text-sm font-bold text-[var(--text-primary)]">
+                      {sc.title}
+                    </span>
+                  </div>
+                  <Badge variant="indigo">{sc.method}</Badge>
+                </div>
+
+                <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+                  {sc.visual || "No visual description added."}
+                </p>
+
+                <div className="flex flex-wrap gap-3 font-mono text-[11px] text-[var(--text-muted)]">
+                  <span>{sc.durationSeconds}s</span>
+                  {sc.camera && <span>· Cam: {sc.camera}</span>}
+                  {sc.audio && <span>· Audio: {sc.audio}</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      </div>
+
+      {/* 3. BOTTOM: YOUTUBE DETAILS */}
+      <Card className="p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-card)] pb-3">
+          <div className="flex items-center gap-2">
+            <PlaySquare className="h-5 w-5 text-[#DC2626]" />
+            <h2 className="font-heading text-base font-bold text-[var(--text-primary)]">
+              YouTube Details (Title, Description, Tags & Thumbnail)
+            </h2>
+          </div>
+          <Badge variant="blue">{ytStatus}</Badge>
+        </div>
+
+        <div className="grid gap-5 lg:grid-cols-12">
+          <div className="space-y-4 lg:col-span-8">
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className={labelClass + " mb-0"}>YouTube Video Title</label>
+                <button
+                  type="button"
+                  onClick={() => handleCopy("title", ytTitle)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] dark:text-[#93C5FD] hover:underline"
+                >
+                  <Copy className="h-3 w-3" />
+                  {copiedField === "title" ? "Copied!" : "Copy"}
+                </button>
+              </div>
+              <input className={inputClass} readOnly value={ytTitle} />
+            </div>
+
+            {ytAltTitles && (
+              <div>
+                <label className={labelClass}>Alternative Titles</label>
+                <input className={inputClass} readOnly value={ytAltTitles} />
+              </div>
+            )}
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className={labelClass + " mb-0"}>YouTube Description</label>
+                <button
+                  type="button"
+                  onClick={() => handleCopy("desc", ytDesc)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] dark:text-[#93C5FD] hover:underline"
+                >
+                  <Copy className="h-3 w-3" />
+                  {copiedField === "desc" ? "Copied!" : "Copy"}
+                </button>
+              </div>
+              <div className="rounded-xl border border-[var(--border-card)] bg-[var(--bg-elevated)] p-3.5 text-sm text-[var(--text-primary)] whitespace-pre-wrap">
+                {ytDesc}
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className={labelClass + " mb-0"}>Tags</label>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy("tags", ytTags)}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] dark:text-[#93C5FD] hover:underline"
+                  >
+                    <Copy className="h-3 w-3" />
+                    {copiedField === "tags" ? "Copied!" : "Copy"}
+                  </button>
+                </div>
+                <input className={inputClass + " text-xs"} readOnly value={ytTags} />
+              </div>
+              <div>
+                <label className={labelClass}>Hashtags</label>
+                <input className={inputClass + " text-xs"} readOnly value={ytHashtags} />
+              </div>
+              <div>
+                <label className={labelClass}>Playlist</label>
+                <input className={inputClass + " text-xs"} readOnly value={ytPlaylist} />
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-3 lg:col-span-4">
+            <label className={labelClass}>Thumbnail Preview</label>
+            {thumbUrl ? (
+              <img
+                src={thumbUrl}
+                alt="Thumbnail"
+                className="aspect-video w-full rounded-xl object-cover border border-[var(--border-card)]"
+              />
+            ) : (
+              <div className="flex aspect-video w-full flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-card)] bg-[var(--bg-elevated)] text-xs text-[var(--text-muted)]">
+                <ImageIcon className="mb-1.5 h-6 w-6 text-[#2769E8]" />
+                <span>1280 × 720 Thumbnail</span>
+              </div>
+            )}
+            {thumbPrompt && (
+              <div>
+                <label className={labelClass}>Thumbnail AI Prompt</label>
+                <div className="rounded-xl border border-[var(--border-card)] bg-[var(--bg-elevated)] p-3 text-xs text-[var(--text-muted)]">
+                  {thumbPrompt}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </Card>
+
+      {/* Bottom Action: Complete Video / Reopen */}
+      {canEdit && (
+        <div className="flex justify-end">
+          {completed ? (
+            <button
+              onClick={() => setEpisodeCompleted(story.id, false)}
+              className={secondaryBtnClass}
+            >
+              <RotateCcw className="h-4 w-4" />
+              Move back to Upcoming
+            </button>
+          ) : (
+            <button
+              onClick={() => setEpisodeCompleted(story.id, true)}
+              className="gk-btn-whatsapp"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              Complete Video
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function StoryDetailPage() {
+  return (
+    <Suspense fallback={null}>
+      <StoryDetailContent />
+    </Suspense>
+  );
+}
