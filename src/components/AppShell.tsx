@@ -48,7 +48,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [pathname, setPathname] = useState("/");
   const { state, activeRole } = useStudio();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [lang, setLang] = useState<"EN" | "हिं">("EN");
 
   useEffect(() => {
     const syncPath = () => setPathname(window.location.pathname);
@@ -161,13 +160,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setLang((l) => (l === "EN" ? "हिं" : "EN"))}
-            className="inline-flex h-10 items-center rounded-full border border-[var(--border-card)] bg-[var(--bg-elevated)] px-3 text-xs font-semibold text-[var(--text-primary)]"
-          >
-            {lang}
-          </button>
           <AnimatedThemeToggler />
         </div>
       </header>
@@ -226,22 +218,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2.5">
-            <div className="inline-flex rounded-full border border-[var(--border-card)] bg-[var(--bg-card)] p-0.5">
-              {(["EN", "हिं"] as const).map((code) => (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => setLang(code)}
-                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                    lang === code
-                      ? "bg-[#2563EB] text-white"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {code}
-                </button>
-              ))}
-            </div>
             <AnimatedThemeToggler />
           </div>
         </header>

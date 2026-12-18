@@ -26,7 +26,7 @@ import {
 } from "@/types/blueprint";
 import { VideoFormat } from "@/types/studio";
 import {
-  INITIAL_BLUEPRINT_STORY,
+  EMPTY_BLUEPRINT_TEMPLATE,
   createEmptyBlueprint,
   createEmptyScene,
 } from "@/data/blueprintSample";
@@ -48,7 +48,7 @@ import {
 import { BorderGlow, SpecularButton } from "@/components/reactbits";
 import { SceneEditorModal } from "./SceneEditorModal";
 
-const STORAGE_KEY = "bps_blueprints_v1";
+const STORAGE_KEY = "bps_blueprints_v2";
 
 function formatYMD(d: Date) {
   const y = d.getFullYear();
@@ -67,9 +67,9 @@ export function BlueprintWorkspace() {
     canEdit,
   } = useStudio();
 
-  const [blueprints, setBlueprints] = useState<BlueprintStory[]>([INITIAL_BLUEPRINT_STORY]);
+  const [blueprints, setBlueprints] = useState<BlueprintStory[]>([EMPTY_BLUEPRINT_TEMPLATE]);
   const [bpHydrated, setBpHydrated] = useState(false);
-  const [selectedBpId, setSelectedBpId] = useState<string>(INITIAL_BLUEPRINT_STORY.id);
+  const [selectedBpId, setSelectedBpId] = useState<string>(EMPTY_BLUEPRINT_TEMPLATE.id);
 
   const [editingSceneRef, setEditingSceneRef] = useState<{
     partId: string;
@@ -114,7 +114,10 @@ export function BlueprintWorkspace() {
             setSelectedBpId(parsed[0].id);
           }
         } else {
-          window.localStorage.setItem(STORAGE_KEY, JSON.stringify([INITIAL_BLUEPRINT_STORY]));
+          const fresh = [createEmptyBlueprint("BP-001", "Short")];
+          setBlueprints(fresh);
+          setSelectedBpId(fresh[0].id);
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
         }
       } catch {
         // ignore storage errors

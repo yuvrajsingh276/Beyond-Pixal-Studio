@@ -259,15 +259,16 @@ export default function DashboardPage() {
         </div>
       </Card>
 
-      {/* Complete Monthly Calendar Grid */}
-      <Card className="p-4 sm:p-5">
-        <div className="hidden md:grid md:grid-cols-7 gap-2">
+      {/* Complete Monthly Calendar Grid (Same on Mobile & Desktop) */}
+      <Card className="p-2.5 sm:p-5">
+        <div className="grid grid-cols-7 gap-1 sm:gap-2">
           {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
             <div
               key={d}
-              className="pb-2 text-center text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+              className="pb-1.5 text-center text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]"
             >
-              {d}
+              <span className="sm:hidden">{d.slice(0, 2)}</span>
+              <span className="hidden sm:inline">{d}</span>
             </div>
           ))}
 
@@ -314,16 +315,16 @@ export default function DashboardPage() {
             return (
               <div
                 key={cell.dateStr}
-                className={`min-h-[115px] rounded-2xl border p-2.5 transition ${cellBgClass} ${
+                className={`min-h-[64px] sm:min-h-[115px] rounded-xl sm:rounded-2xl border p-1 sm:p-2.5 transition overflow-hidden ${cellBgClass} ${
                   isToday && isFilledDark ? "ring-2 ring-[#2563EB]" : ""
                 }`}
               >
-                <div className="flex items-center justify-between gap-1">
-                  <div className="flex items-center gap-1.5">
+                <div className="flex items-center justify-between gap-0.5">
+                  <div className="flex items-center gap-1">
                     <span
-                      className={`font-mono text-xs font-bold ${
+                      className={`font-mono text-[10px] sm:text-xs font-bold ${
                         isToday
-                          ? "rounded-full bg-[#2563EB] px-2 py-0.5 text-white"
+                          ? "rounded-full bg-[#2563EB] px-1.5 sm:px-2 py-0.5 text-white"
                           : isFilledDark
                           ? "text-white"
                           : onlyCompleted
@@ -335,7 +336,7 @@ export default function DashboardPage() {
                     </span>
                     {dateTypeLabel && (
                       <span
-                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                        className={`hidden sm:inline rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
                           isFilledDark
                             ? "bg-white/20 text-white"
                             : "bg-slate-300/70 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
@@ -347,7 +348,7 @@ export default function DashboardPage() {
                   </div>
                   {isToday && (
                     <span
-                      className={`text-[10px] font-bold uppercase tracking-wider ${
+                      className={`hidden sm:inline text-[10px] font-bold uppercase tracking-wider ${
                         isFilledDark ? "text-white" : "text-[#2563EB] dark:text-[#93C5FD]"
                       }`}
                     >
@@ -356,7 +357,7 @@ export default function DashboardPage() {
                   )}
                 </div>
 
-                <div className="mt-2 space-y-1.5">
+                <div className="mt-1 sm:mt-2 space-y-1">
                   {dayStories.map((st) => {
                     const done = isStoryCompleted(st.id);
                     const pillClass = done
@@ -369,13 +370,13 @@ export default function DashboardPage() {
                       <Link
                         key={st.id}
                         href={`/stories/${st.id}`}
-                        className={`block w-full text-left rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition ${pillClass}`}
+                        className={`block w-full text-left rounded-lg sm:rounded-xl px-1 sm:px-2.5 py-0.5 sm:py-1.5 text-[9px] sm:text-[11px] font-semibold transition ${pillClass}`}
                       >
                         <div className="flex items-center gap-1 truncate">
                           {st.format === "Long-form" ? (
-                            <Film className="h-3 w-3 shrink-0" />
+                            <Film className="hidden sm:inline h-3 w-3 shrink-0" />
                           ) : (
-                            <Smartphone className="h-3 w-3 shrink-0" />
+                            <Smartphone className="hidden sm:inline h-3 w-3 shrink-0" />
                           )}
                           <span className={`truncate ${done ? "line-through" : ""}`}>
                             {st.title}
@@ -388,63 +389,6 @@ export default function DashboardPage() {
               </div>
             );
           })}
-        </div>
-
-        {/* Mobile Agenda View */}
-        <div className="space-y-3 md:hidden">
-          <div className="flex items-center justify-between rounded-xl border border-[#2563EB] bg-[#2563EB]/15 px-3.5 py-2.5 text-xs">
-            <span className="font-bold text-[#2563EB] dark:text-[#93C5FD]">
-              Today: {todayYMD}
-            </span>
-            <span className="font-mono text-[var(--text-muted)]">
-              {calendarStories.length} videos
-            </span>
-          </div>
-
-          {calendarStories.length === 0 ? (
-            <p className="py-6 text-center text-xs text-[var(--text-muted)]">
-              No videos scheduled. Go to New Story to add one!
-            </p>
-          ) : (
-            calendarStories
-              .slice()
-              .sort((a, b) => (a.uploadDate || "").localeCompare(b.uploadDate || ""))
-              .map((st) => {
-                const done = isStoryCompleted(st.id);
-                const isPast = Boolean(st.uploadDate && st.uploadDate < todayYMD);
-                const cardColor = done
-                  ? isPast
-                    ? "border-[#DC2626] bg-[#DC2626] text-white"
-                    : "border-slate-300 bg-slate-200 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                  : st.format === "Long-form"
-                  ? "border-[#7C3AED] bg-[#7C3AED] text-white"
-                  : "border-orange-500 bg-orange-500 text-white";
-
-                return (
-                  <Link
-                    key={st.id}
-                    href={`/stories/${st.id}`}
-                    className={`block w-full text-left rounded-2xl border p-4 space-y-1.5 transition ${cardColor}`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="rounded-md bg-white/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide">
-                        {done
-                          ? "Completed"
-                          : st.format === "Long-form"
-                          ? "Long"
-                          : "Short"}
-                      </span>
-                      <span className="font-mono text-xs font-semibold">
-                        {st.uploadDate || "Unscheduled"}
-                      </span>
-                    </div>
-                    <div className={`font-heading text-sm font-bold ${done ? "line-through" : ""}`}>
-                      {st.title}
-                    </div>
-                  </Link>
-                );
-              })
-          )}
         </div>
       </Card>
     </div>

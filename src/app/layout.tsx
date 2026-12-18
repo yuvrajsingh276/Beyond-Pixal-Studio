@@ -53,7 +53,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${plusJakarta.variable} ${dmSans.variable} ${notoDevanagari.variable} ${jetbrainsMono.variable} dark h-full antialiased`}
+      className={`${plusJakarta.variable} ${dmSans.variable} ${notoDevanagari.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
       <body className="min-h-full bg-[var(--bg-page)] text-[var(--text-primary)]">
         <StudioProvider>

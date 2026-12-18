@@ -4,7 +4,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import { ContentPillar, Story, StudioState, UserRole, VideoFormat } from "@/types/studio";
 import { INITIAL_STUDIO_STATE } from "@/data/sampleData";
 
-const STORAGE_KEY = "beyond_pixels_studio_v1";
+const STORAGE_KEY = "beyond_pixels_studio_v3";
 
 export interface QuickIdeaInput {
   title: string;
@@ -59,7 +59,7 @@ const EMPTY_STATE: StudioState = {
 };
 
 export function StudioProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<StudioState>(INITIAL_STUDIO_STATE);
+  const [state, setState] = useState<StudioState>(EMPTY_STATE);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
@@ -71,13 +71,13 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         if (raw) {
           const parsed = JSON.parse(raw) as Partial<StudioState>;
           setState({
-            ...INITIAL_STUDIO_STATE,
+            ...EMPTY_STATE,
             ...parsed,
             strategy: { ...INITIAL_STUDIO_STATE.strategy, ...(parsed.strategy ?? {}) },
             settings: { ...INITIAL_STUDIO_STATE.settings, ...(parsed.settings ?? {}) },
           });
         } else {
-          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_STUDIO_STATE));
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(EMPTY_STATE));
         }
       } catch {
         // Fallback to initial state if storage is corrupted or unavailable

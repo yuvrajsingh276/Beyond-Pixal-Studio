@@ -6,7 +6,7 @@ import { Sun, Moon } from "lucide-react";
 const THEME_KEY = "bps_theme_mode";
 
 export function AnimatedThemeToggler({ className = "" }: { className?: string }) {
-  const [isDark, setIsDark] = useState(true);
+  const [isDark, setIsDark] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -14,7 +14,7 @@ export function AnimatedThemeToggler({ className = "" }: { className?: string })
     queueMicrotask(() => {
       if (cancelled) return;
       const saved = window.localStorage.getItem(THEME_KEY);
-      const prefersDark = saved ? saved === "dark" : true;
+      const prefersDark = saved ? saved === "dark" : false;
       document.documentElement.classList.toggle("dark", prefersDark);
       setIsDark(prefersDark);
     });
