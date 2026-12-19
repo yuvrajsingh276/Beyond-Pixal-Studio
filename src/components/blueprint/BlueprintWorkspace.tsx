@@ -528,15 +528,26 @@ export function BlueprintWorkspace() {
   };
 
   const confirmScheduleToCalendar = () => {
+    const targetOwner = isAdmin
+      ? activeBp.createdBy === "Advit" || activeBp.createdBy === "Shuvashish"
+        ? activeBp.createdBy
+        : adminViewFilter === "Advit" || adminViewFilter === "Shuvashish"
+        ? adminViewFilter
+        : "Shuvashish"
+      : currentUser;
+
     const { date } = createCompletedStoryToCalendar({
       title: activeBp.title,
       format: activeBp.format,
       notes: activeBp.script.fullNarration || activeBp.shortDescription || activeBp.fullConcept,
       scheduledDate: selectedDate,
+      createdBy: targetOwner,
     });
-    patchBp({ overallStatus: "Ready" });
+    patchBp({ overallStatus: "Ready", createdBy: targetOwner });
     setCalPreviewOpen(false);
-    setScheduledToast(`"${activeBp.title}" scheduled on ${date} (${activeBp.format})!`);
+    setScheduledToast(
+      `"${activeBp.title}" assigned to ${targetOwner} & scheduled on ${date} (${activeBp.format})!`
+    );
     setTimeout(() => setScheduledToast(null), 4500);
   };
 
@@ -700,7 +711,12 @@ export function BlueprintWorkspace() {
               <button
                 onClick={() => {
                   const code = `BP-${String(blueprints.length + 1).padStart(3, "0")}`;
-                  const created = createEmptyBlueprint(code, "Short", currentUser);
+                  const defaultOwner = isAdmin
+                    ? adminViewFilter === "Advit" || adminViewFilter === "Shuvashish"
+                      ? adminViewFilter
+                      : "Shuvashish"
+                    : currentUser;
+                  const created = createEmptyBlueprint(code, "Short", defaultOwner);
                   setBlueprints((prev) => [created, ...prev]);
                   setSelectedBpId(created.id);
                 }}
@@ -880,6 +896,33 @@ export function BlueprintWorkspace() {
               onChange={(e) => patchBp({ title: e.target.value })}
             />
           </div>
+
+          {isAdmin && (
+            <div>
+              <label className={labelClass}>Assign Story To (Admin Only)</label>
+              <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border-card)] bg-[var(--bg-elevated)] p-1">
+                {(["Shuvashish", "Advit"] as const).map((member) => {
+                  const selected =
+                    activeBp.createdBy === member ||
+                    (!activeBp.createdBy && member === "Shuvashish");
+                  return (
+                    <button
+                      key={member}
+                      type="button"
+                      onClick={() => patchBp({ createdBy: member })}
+                      className={`min-h-[36px] rounded-full px-4 text-xs font-bold transition ${
+                        selected
+                          ? "bg-[#2563EB] text-white shadow-sm"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {member}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div>
             <label className={labelClass}>Story Concept / Summary</label>

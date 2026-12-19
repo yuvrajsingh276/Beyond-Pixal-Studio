@@ -24,6 +24,7 @@ export interface AutoScheduleStoryInput {
   format: VideoFormat;
   notes: string;
   scheduledDate?: string;
+  createdBy?: string;
 }
 
 interface StudioContextValue {
@@ -349,6 +350,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       const storyId = uid("story");
       const code = `BP-${String(state.stories.length + 1).padStart(3, "0")}`;
       const now = new Date().toISOString();
+      const owner = isAdmin && input.createdBy ? input.createdBy : currentUser;
 
       const newStory: Story = {
         id: storyId,
@@ -364,7 +366,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         uploadDate: targetDate,
         shortsPlanned: input.format === "Short" ? 1 : 0,
         isCompleted: false,
-        createdBy: currentUser,
+        createdBy: owner,
         researchSourceIds: [],
         fullScript: input.notes.trim(),
         scenes: [
@@ -399,7 +401,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         pillar: "What If?" as const,
         status: "Planned" as const,
         relatedId: storyId,
-        createdBy: currentUser,
+        createdBy: owner,
       };
 
       updateState(

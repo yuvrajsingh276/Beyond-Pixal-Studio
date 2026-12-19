@@ -54,11 +54,15 @@ export default function DashboardPage() {
   const [quickFormat, setQuickFormat] = useState<VideoFormat>("Short");
   const [quickTitle, setQuickTitle] = useState("");
   const [quickNotes, setQuickNotes] = useState("");
+  const [quickOwner, setQuickOwner] = useState<"Shuvashish" | "Advit">("Shuvashish");
 
   const openDateModal = (dateStr: string) => {
     setSelectedDateStr(dateStr);
     setQuickTitle("");
     setQuickNotes("");
+    if (adminViewFilter === "Advit" || adminViewFilter === "Shuvashish") {
+      setQuickOwner(adminViewFilter);
+    }
     // Suggest Short on Mon/Wed/Fri, Long otherwise (user can freely toggle either!)
     const [y, m, d] = dateStr.split("-").map(Number);
     const dow = y && m && d ? new Date(y, m - 1, d).getDay() : 1;
@@ -68,11 +72,13 @@ export default function DashboardPage() {
   const handleQuickCreate = (openFullEditor: boolean) => {
     if (!selectedDateStr || !quickTitle.trim()) return;
     const cleanTitle = quickTitle.trim();
+    const targetOwner = isAdmin ? quickOwner : currentUser;
     const { storyId } = createCompletedStoryToCalendar({
       title: cleanTitle,
       format: quickFormat,
       notes: quickNotes.trim(),
       scheduledDate: selectedDateStr,
+      createdBy: targetOwner,
     });
 
     // Also create a linked Blueprint in New Story so full editor opens cleanly
@@ -80,7 +86,7 @@ export default function DashboardPage() {
     try {
       const raw = window.localStorage.getItem("bps_blueprints_v1");
       const list = raw ? (JSON.parse(raw) as BlueprintStory[]) : [];
-      const bp = createEmptyBlueprint(code, quickFormat, currentUser);
+      const bp = createEmptyBlueprint(code, quickFormat, targetOwner);
       bp.title = cleanTitle;
       bp.fullConcept = quickNotes.trim();
       bp.shortDescription = quickNotes.trim();
@@ -557,6 +563,28 @@ export default function DashboardPage() {
                   Long Video
                 </button>
               </div>
+
+              {isAdmin && (
+                <div>
+                  <label className={labelClass}>Assign Story To</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(["Shuvashish", "Advit"] as const).map((member) => (
+                      <button
+                        key={member}
+                        type="button"
+                        onClick={() => setQuickOwner(member)}
+                        className={`inline-flex min-h-[40px] items-center justify-center rounded-full border text-xs font-bold transition ${
+                          quickOwner === member
+                            ? "border-[#2563EB] bg-[#2563EB] text-white shadow-sm"
+                            : "border-[var(--border-card)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {member}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className={labelClass}>Story Title</label>
