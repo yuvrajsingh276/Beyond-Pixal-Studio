@@ -98,7 +98,7 @@ Return ONLY valid JSON matching this exact shape:
             maxOutputTokens: 4096,
           },
         }),
-        signal: AbortSignal.timeout(45000),
+        signal: AbortSignal.timeout(15000),
         cache: "no-store",
       });
 
