@@ -397,7 +397,7 @@ export function BlueprintWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [currentUser]);
 
   // Load blueprints from Supabase when connected (single source of truth)
   useEffect(() => {
@@ -454,10 +454,8 @@ export function BlueprintWorkspace() {
     return list.length > 0 ? list : [{ ...EMPTY_BLUEPRINT_TEMPLATE, createdBy: currentUser }];
   }, [blueprints, isVisibleToViewer, currentUser]);
 
-  const activeBp = useMemo(
-    () => visibleBlueprints.find((b) => b.id === selectedBpId) ?? visibleBlueprints[0],
-    [visibleBlueprints, selectedBpId]
-  );
+  const activeBp = visibleBlueprints.find((b) => b.id === selectedBpId) ?? visibleBlueprints[0];
+  const activeBpFormat = activeBp.format;
 
   const patchBp = (partial: Partial<BlueprintStory>) => {
     if (!canEdit || !activeBp) return;
@@ -531,7 +529,7 @@ export function BlueprintWorkspace() {
     }
     set.add(selectedDate);
     return set;
-  }, [previewCells, state.stories, isStoryCompleted, activeBp.format, selectedDate]);
+  }, [previewCells, state.stories, isStoryCompleted, activeBpFormat, selectedDate]);
 
   const openMarkCompleteCalendar = () => {
     if (!activeBp.title.trim()) {
