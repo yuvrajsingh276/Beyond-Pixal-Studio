@@ -3,6 +3,7 @@ import {
   extractYouTubeVideoId,
   getValidYouTubeAccessToken,
   resolveChannelAccess,
+  isValidChannelOwner,
 } from "@/lib/youtubeApi";
 
 export interface YouTubeVideoItem {
@@ -84,6 +85,11 @@ export async function GET(req: Request) {
       { ok: false, error: `${access.owner}'s YouTube channel is not connected.` },
       { status: 401 }
     );
+  }
+
+  const requestedOwner = url.searchParams.get("owner");
+  if (requestedOwner !== null && !isValidChannelOwner(requestedOwner)) {
+    return NextResponse.json({ ok: false, error: "Invalid YouTube channel owner." }, { status: 400 });
   }
 
   const rawQuery = url.searchParams.get("video") || "";
