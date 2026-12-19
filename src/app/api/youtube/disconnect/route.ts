@@ -8,6 +8,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "Invalid disconnect request." }, { status: 413 });
   }
   const rawBody = await req.text();
+  if (new TextEncoder().encode(rawBody).byteLength > 4 * 1024) {
+    return NextResponse.json({ ok: false, error: "Invalid disconnect request." }, { status: 413 });
+  }
   if (rawBody.trim()) {
     let body: { owner?: string };
     try {
