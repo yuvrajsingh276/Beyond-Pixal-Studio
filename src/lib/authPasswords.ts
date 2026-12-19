@@ -45,8 +45,21 @@ export async function verifyUserPassword(username: StudioUsername, password: str
       .select("password_hash")
       .eq("username", username)
       .maybeSingle();
-    if (error || !data?.password_hash) return false;
-    return verifyPasswordHash(password, data.password_hash);
+    if (error) return false;
+    if (data?.password_hash) return verifyPasswordHash(password, data.password_hash);
+    const bootstrapPassword = getConfiguredDefaultPassword(username);
+    if (!bootstrapPassword) return false;
+    const supplied = Buffer.from(password, "utf8");
+    const expected = Buffer.from(bootstrapPassword, "utf8");
+    if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return false;
+    const { data: updated, error: updateError } = await supabase
+      .from("studio_users")
+      .update({ password_hash: hashPassword(bootstrapPassword) })
+      .eq("username", username)
+      .is("password_hash", null)
+      .select("username")
+      .maybeSingle();
+    return !updateError && Boolean(updated);
   }
 
   const override = memoryOverrides.get(username);
