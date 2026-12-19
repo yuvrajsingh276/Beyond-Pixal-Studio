@@ -109,7 +109,7 @@ Current Tags: ${tags.join(", ")}\n`;
               contents: [{ role: "user", parts: [{ text: prompt }] }],
               generationConfig: { temperature: 0.65, responseMimeType: "application/json" },
             }),
-            signal: AbortSignal.timeout(30000),
+            signal: AbortSignal.timeout(15000),
             cache: "no-store",
           }
         );
