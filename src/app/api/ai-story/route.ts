@@ -180,39 +180,35 @@ Return ONLY valid JSON matching this exact shape:
   let lastErrorText = "";
 
   for (const model of models) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-      apiKey
-    )}`;
-    const attempt = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemInstruction }] },
-        contents: [
-          {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    try {
+      const attempt = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemInstruction }] },
+          contents: [{
             role: "user",
-            parts: [
-              {
-                text: `Create a complete ${isShort ? "Short Video" : "Long Video"} production story for this idea:\n${prompt}`,
-              },
-            ],
+            parts: [{ text: `Create a complete ${isShort ? "Short Video" : "Long Video"} production story for this idea:\n${prompt}` }],
+          }],
+          generationConfig: {
+            temperature: 0.75,
+            responseMimeType: "application/json",
+            maxOutputTokens: 4096,
           },
-        ],
-        generationConfig: {
-          temperature: 0.75,
-          responseMimeType: "application/json",
-          maxOutputTokens: 4096,
-        },
-      }),
-      signal: AbortSignal.timeout(45000),
-      cache: "no-store",
-    });
+        }),
+        signal: AbortSignal.timeout(45000),
+        cache: "no-store",
+      });
 
-    if (attempt.ok) {
-      res = attempt;
-      break;
+      if (attempt.ok) {
+        res = attempt;
+        break;
+      }
+      lastErrorText = `(${attempt.status} ${model})`;
+    } catch {
+      lastErrorText = `(${model} unavailable or timed out)`;
     }
-    lastErrorText = `(${attempt.status} ${model})`;
   }
 
   if (!res) {
@@ -285,10 +281,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "A valid story prompt is required." }, { status: 400 });
     }
     const prompt = body.prompt.trim();
+    if (body.format !== undefined && body.format !== "Short" && body.format !== "Long-form") {
+      return NextResponse.json({ ok: false, error: "Invalid video format." }, { status: 400 });
+    }
     const format: "Short" | "Long-form" =
-      body.format === "Short" || prompt.toLowerCase().includes("short")
-        ? "Short"
-        : "Long-form";
+      body.format ?? (prompt.toLowerCase().includes("short") ? "Short" : "Long-form");
 
     if (!prompt) {
       return NextResponse.json({ ok: false, error: "Please enter a story prompt." }, { status: 400 });
