@@ -202,6 +202,7 @@ export function BlueprintWorkspace() {
   const [calPreviewOpen, setCalPreviewOpen] = useState(false);
   const [previewMonth, setPreviewMonth] = useState<Date>(() => new Date(2026, 11, 1));
   const [selectedDate, setSelectedDate] = useState("2026-12-18");
+  const [selectedTargetOwner, setSelectedTargetOwner] = useState<"Shuvashish" | "Advit">("Shuvashish");
   const [scheduledToast, setScheduledToast] = useState<string | null>(null);
 
   // AI Story Generator Modal + Voice Input
@@ -528,13 +529,7 @@ export function BlueprintWorkspace() {
   };
 
   const confirmScheduleToCalendar = () => {
-    const targetOwner = isAdmin
-      ? activeBp.createdBy === "Advit" || activeBp.createdBy === "Shuvashish"
-        ? activeBp.createdBy
-        : adminViewFilter === "Advit" || adminViewFilter === "Shuvashish"
-        ? adminViewFilter
-        : "Shuvashish"
-      : currentUser;
+    const targetOwner = isAdmin ? selectedTargetOwner : currentUser;
 
     const { date } = createCompletedStoryToCalendar({
       title: activeBp.title,
@@ -761,10 +756,9 @@ export function BlueprintWorkspace() {
             Admin View
           </span>
           <PillNav
-            activeKey={adminViewFilter}
+            activeKey={adminViewFilter === "ALL" ? "Yuvraj" : adminViewFilter}
             onSelect={(k) => setAdminViewFilter(k as AdminViewFilter)}
             items={[
-              { key: "ALL", label: "All Team" },
               { key: "Yuvraj", label: "Yuvraj" },
               { key: "Shuvashish", label: "Shuvashish" },
               { key: "Advit", label: "Advit" },
@@ -772,36 +766,6 @@ export function BlueprintWorkspace() {
           />
         </div>
       )}
-
-      {/* Story Switcher */}
-      <div className="flex items-center gap-2 overflow-x-auto touch-pan-x pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {visibleBlueprints.map((bp) => {
-          const bpTheme = getFormatTheme(bp.format);
-          const isActive = bp.id === activeBp.id;
-          return (
-            <button
-              key={bp.id}
-              onClick={() => setSelectedBpId(bp.id)}
-              className={`min-h-[40px] shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-full border px-4 text-xs font-semibold transition ${
-                isActive
-                  ? bpTheme.activePillClass
-                  : "border-[var(--border-card)] bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <span
-                className={`h-2 w-2 shrink-0 rounded-full ${
-                  isActive ? "bg-white" : bpTheme.dotClass
-                }`}
-              />
-              <span className="font-mono">{bp.code}</span>
-              <span className="max-w-[200px] truncate">{bp.title}</span>
-              {isAdmin && bp.createdBy && (
-                <span className="opacity-75">({bp.createdBy})</span>
-              )}
-            </button>
-          );
-        })}
-      </div>
 
       {/* 3-Step Guided Flow Indicator */}
       <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-3">
@@ -899,24 +863,22 @@ export function BlueprintWorkspace() {
 
           {isAdmin && (
             <div>
-              <label className={labelClass}>Assign Story To (Admin Only)</label>
+              <label className={labelClass}>Select Story Calendar (Shuvashish / Advit)</label>
               <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border-card)] bg-[var(--bg-elevated)] p-1">
                 {(["Shuvashish", "Advit"] as const).map((member) => {
-                  const selected =
-                    activeBp.createdBy === member ||
-                    (!activeBp.createdBy && member === "Shuvashish");
+                  const selected = selectedTargetOwner === member;
                   return (
                     <button
                       key={member}
                       type="button"
-                      onClick={() => patchBp({ createdBy: member })}
+                      onClick={() => setSelectedTargetOwner(member)}
                       className={`min-h-[36px] rounded-full px-4 text-xs font-bold transition ${
                         selected
                           ? "bg-[#2563EB] text-white shadow-sm"
                           : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       }`}
                     >
-                      {member}
+                      {member}&apos;s Calendar
                     </button>
                   );
                 })}
@@ -1594,9 +1556,40 @@ export function BlueprintWorkspace() {
         maxWidth="max-w-3xl"
       >
         <div className="space-y-4">
+          {isAdmin && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#2563EB]/25 bg-[#2563EB]/6 px-4 py-2.5">
+              <span className="text-xs font-bold text-[#2563EB] dark:text-[#93C5FD]">
+                Select Story Calendar:
+              </span>
+              <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border-card)] bg-[var(--bg-card)] p-1">
+                {(["Shuvashish", "Advit"] as const).map((member) => {
+                  const selected = selectedTargetOwner === member;
+                  return (
+                    <button
+                      key={member}
+                      type="button"
+                      onClick={() => setSelectedTargetOwner(member)}
+                      className={`min-h-[34px] rounded-full px-3.5 text-xs font-bold transition ${
+                        selected
+                          ? "bg-[#2563EB] text-white shadow-sm"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {member}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="rounded-2xl border border-[#16A34A]/35 bg-[#16A34A]/10 p-3.5 text-xs space-y-1">
             <div className="font-semibold text-[var(--text-primary)]">
-              Is tareek ko schedule ho raha hai:{" "}
+              Is tareek ko schedule ho raha hai{" "}
+              <span className="text-[#2563EB] dark:text-[#93C5FD] font-bold">
+                ({isAdmin ? selectedTargetOwner : currentUser}&apos;s Calendar)
+              </span>
+              :{" "}
               <span className="font-mono text-sm font-bold text-[#16A34A] dark:text-emerald-300">
                 {selectedDate}
               </span>
@@ -1648,7 +1641,12 @@ export function BlueprintWorkspace() {
             {previewCells.map((cell) => {
               const isSelected = cell.dateStr === selectedDate;
               const isSuggestedSlot = suggestedSlotDates.has(cell.dateStr);
-              const existing = state.stories.filter((s) => s.uploadDate === cell.dateStr);
+              const targetCalOwner = isAdmin ? selectedTargetOwner : currentUser;
+              const existing = state.stories.filter(
+                (s) =>
+                  s.uploadDate === cell.dateStr &&
+                  (s.createdBy || "Shuvashish") === targetCalOwner
+              );
               const hasLong = existing.some(
                 (s) => !isStoryCompleted(s.id) && s.format === "Long-form"
               );
