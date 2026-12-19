@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getStudioSessionUser } from "@/lib/studioSession";
 
 interface SeoAiRequest {
   title?: string;
@@ -9,6 +10,7 @@ interface SeoAiRequest {
 }
 
 export async function POST(req: Request) {
+  if (!(await getStudioSessionUser())) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   try {
     const body = (await req.json()) as SeoAiRequest;
     const title = (body.title || "").trim();
@@ -28,7 +30,7 @@ export async function POST(req: Request) {
     if (!apiKey) {
       return NextResponse.json(
         { ok: false, error: "GEMINI_API_KEY is not configured in .env.local." },
-        { status: 500 }
+        { status: 503 }
       );
     }
 
