@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { getStudioSessionUser } from "@/lib/studioSession";
 
 export type ChannelOwner = "Shuvashish" | "Advit";
 
@@ -17,10 +18,8 @@ export function getYouTubeCookieName(owner: ChannelOwner): string {
 }
 
 export async function getSessionStudioUser(): Promise<string | null> {
-  const store = await cookies();
-  const u = store.get("bps_user")?.value?.trim() ?? "";
-  if (u === "Yuvraj" || u === "Shuvashish" || u === "Advit") return u;
-  return null;
+  // YouTube routes must use the same signed, expiring session as the rest of the studio.
+  return getStudioSessionUser();
 }
 
 export async function resolveChannelAccess(
