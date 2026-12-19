@@ -496,7 +496,7 @@ export function BlueprintWorkspace() {
     return cells;
   }, [previewMonth]);
 
-  const suggestedSlotDates = useMemo(() => {
+  const suggestedSlotDates = (() => {
     const set = new Set<string>();
     const activeStories = state.stories.filter((s) => !isStoryCompleted(s.id));
     // Shorts -> Mon(1), Wed(3), Fri(5); Long -> Sun(0), Tue(2), Thu(4), Sat(6) (never Mon/Wed/Fri)
@@ -529,7 +529,7 @@ export function BlueprintWorkspace() {
     }
     set.add(selectedDate);
     return set;
-  }, [previewCells, state.stories, isStoryCompleted, activeBpFormat, selectedDate]);
+  })();
 
   const openMarkCompleteCalendar = () => {
     if (!activeBp.title.trim()) {
