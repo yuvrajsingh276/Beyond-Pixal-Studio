@@ -100,14 +100,14 @@ export async function GET(req: Request) {
 
     const chRes = await fetch(
       "https://www.googleapis.com/youtube/v3/channels?part=id,contentDetails&mine=true",
-        { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" }
+      { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" }
+    );
+    if (!chRes.ok) {
+      return NextResponse.json(
+        { ok: false, error: "Failed to fetch channel uploads." },
+        { status: 502 }
       );
-      if (!chRes.ok) {
-        return NextResponse.json(
-          { ok: false, error: "Failed to fetch channel uploads." },
-          { status: 500 }
-        );
-      }
+    }
     const chData = (await chRes.json()) as {
       items?: Array<{
         id?: string;
