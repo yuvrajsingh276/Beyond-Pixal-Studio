@@ -9,8 +9,9 @@ export function isStudioUsername(value: string): value is StudioUsername {
 }
 
 function sessionSecret(): string {
-  return process.env.BPS_SESSION_SECRET?.trim() ||
+  const secret = process.env.BPS_SESSION_SECRET?.trim() ||
     process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || "";
+  return Buffer.byteLength(secret, "utf8") >= 32 ? secret : "";
 }
 
 function sign(value: string, secret: string): string {
