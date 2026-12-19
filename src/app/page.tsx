@@ -290,10 +290,9 @@ export default function DashboardPage() {
             />
             {isAdmin && (
               <PillNav
-                activeKey={adminViewFilter}
+                activeKey={adminViewFilter === "ALL" ? "Yuvraj" : adminViewFilter}
                 onSelect={(k) => setAdminViewFilter(k as AdminViewFilter)}
                 items={[
-                  { key: "ALL", label: "All Team" },
                   { key: "Yuvraj", label: "Yuvraj" },
                   { key: "Shuvashish", label: "Shuvashish" },
                   { key: "Advit", label: "Advit" },

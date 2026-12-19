@@ -73,7 +73,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const currentUser = user || "Yuvraj";
   const isAdmin = currentUser === "Yuvraj";
-  const [adminViewFilter, setAdminViewFilter] = useState<AdminViewFilter>("ALL");
+  const [adminViewFilter, setAdminViewFilter] = useState<AdminViewFilter>("Yuvraj");
 
   const [state, setState] = useState<StudioState>(EMPTY_STATE);
   const [hydrated, setHydrated] = useState(false);
@@ -243,7 +243,8 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       if (!isAdmin) {
         return owner === currentUser;
       }
-      if (adminViewFilter === "ALL") return true;
+      // Yuvraj (Admin) sees BOTH Shuvashish and Advit when "Yuvraj" is selected
+      if (adminViewFilter === "ALL" || adminViewFilter === "Yuvraj") return true;
       return owner === adminViewFilter;
     },
     [isAdmin, currentUser, adminViewFilter]

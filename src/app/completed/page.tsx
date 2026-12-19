@@ -74,10 +74,9 @@ export default function CompletedPage() {
             Admin View
           </span>
           <PillNav
-            activeKey={adminViewFilter}
+            activeKey={adminViewFilter === "ALL" ? "Yuvraj" : adminViewFilter}
             onSelect={(k) => setAdminViewFilter(k as AdminViewFilter)}
             items={[
-              { key: "ALL", label: "All Team" },
               { key: "Yuvraj", label: "Yuvraj" },
               { key: "Shuvashish", label: "Shuvashish" },
               { key: "Advit", label: "Advit" },
