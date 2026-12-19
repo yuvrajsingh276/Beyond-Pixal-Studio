@@ -101,6 +101,7 @@ export async function GET(req: Request) {
     if (shuv.refreshedCookie) {
       res.cookies.set(getYouTubeCookieName("Shuvashish"), JSON.stringify(shuv.refreshedCookie), {
         httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
         sameSite: "lax",
         path: "/",
         maxAge: 60 * 60 * 24 * 30,
@@ -109,6 +110,7 @@ export async function GET(req: Request) {
     if (adv.refreshedCookie) {
       res.cookies.set(getYouTubeCookieName("Advit"), JSON.stringify(adv.refreshedCookie), {
         httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
         sameSite: "lax",
         path: "/",
         maxAge: 60 * 60 * 24 * 30,
@@ -131,6 +133,7 @@ export async function GET(req: Request) {
   if (single.refreshedCookie) {
     res.cookies.set(getYouTubeCookieName(access.owner), JSON.stringify(single.refreshedCookie), {
       httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
       maxAge: 60 * 60 * 24 * 30,
