@@ -4,6 +4,7 @@ import {
   getYouTubeRedirectUri,
   isYouTubeOAuthConfigured,
   resolveChannelAccess,
+  isValidChannelOwner,
 } from "@/lib/youtubeApi";
 
 export async function GET(req: Request) {
@@ -14,7 +15,11 @@ export async function GET(req: Request) {
     );
   }
 
-  const access = await resolveChannelAccess(u.searchParams.get("owner"));
+  const requestedOwner = u.searchParams.get("owner");
+  if (requestedOwner !== null && !isValidChannelOwner(requestedOwner)) {
+    return NextResponse.redirect(`${u.origin}/youtube-analysis?yt_error=invalid_owner`);
+  }
+  const access = await resolveChannelAccess(requestedOwner);
   if (!access.allowed) {
     return NextResponse.redirect(
       `${u.origin}/youtube-analysis?yt_error=forbidden`
