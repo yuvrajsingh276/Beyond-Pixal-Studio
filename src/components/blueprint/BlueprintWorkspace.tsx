@@ -693,10 +693,7 @@ export function BlueprintWorkspace() {
   };
 
   if (!hydrated || !bpHydrated) {
-    const formatTheme = getFormatTheme(activeBp.format);
-  const isShortFormat = formatTheme.isShort;
-
-  return (
+    return (
       <div className="space-y-4 animate-pulse">
         <div className="h-10 w-64 rounded-xl bg-[var(--bg-card)]" />
         <div className="h-48 rounded-[20px] bg-[var(--bg-card)]" />
@@ -1759,10 +1756,7 @@ export function BlueprintWorkspace() {
                 (s) => !isStoryCompleted(s.id) && s.format === "Short"
               );
 
-              const formatTheme = getFormatTheme(activeBp.format);
-  const isShortFormat = formatTheme.isShort;
-
-  return (
+              return (
                 <button
                   key={cell.dateStr}
                   type="button"
