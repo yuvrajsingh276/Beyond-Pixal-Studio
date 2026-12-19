@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ChevronLeft,
   ChevronRight,
@@ -9,12 +10,20 @@ import {
   CheckCircle2,
   Film,
   Smartphone,
+  CalendarPlus,
+  ExternalLink,
 } from "lucide-react";
 import { AdminViewFilter, useStudio } from "@/context/StudioContext";
 import { FORMAT_COLOR_THEMES } from "@/lib/formatColors";
+import { createEmptyBlueprint } from "@/data/blueprintSample";
+import { BlueprintStory } from "@/types/blueprint";
+import { VideoFormat } from "@/types/studio";
 import {
   Card,
+  Modal,
   PageHeader,
+  inputClass,
+  labelClass,
   primaryBtnClass,
   secondaryBtnClass,
 } from "@/components/ui/StudioUI";
@@ -28,15 +37,64 @@ function formatYMD(d: Date) {
 }
 
 export default function DashboardPage() {
+  const router = useRouter();
   const {
     state,
     hydrated,
     isStoryCompleted,
     isAdmin,
+    currentUser,
     adminViewFilter,
     setAdminViewFilter,
     isVisibleToViewer,
+    createCompletedStoryToCalendar,
   } = useStudio();
+
+  const [selectedDateStr, setSelectedDateStr] = useState<string | null>(null);
+  const [quickFormat, setQuickFormat] = useState<VideoFormat>("Short");
+  const [quickTitle, setQuickTitle] = useState("");
+  const [quickNotes, setQuickNotes] = useState("");
+
+  const openDateModal = (dateStr: string) => {
+    setSelectedDateStr(dateStr);
+    setQuickTitle("");
+    setQuickNotes("");
+    // Suggest Short on Mon/Wed/Fri, Long otherwise (user can freely toggle either!)
+    const [y, m, d] = dateStr.split("-").map(Number);
+    const dow = y && m && d ? new Date(y, m - 1, d).getDay() : 1;
+    setQuickFormat(dow === 1 || dow === 3 || dow === 5 ? "Short" : "Long-form");
+  };
+
+  const handleQuickCreate = (openFullEditor: boolean) => {
+    if (!selectedDateStr || !quickTitle.trim()) return;
+    const cleanTitle = quickTitle.trim();
+    const { storyId } = createCompletedStoryToCalendar({
+      title: cleanTitle,
+      format: quickFormat,
+      notes: quickNotes.trim(),
+      scheduledDate: selectedDateStr,
+    });
+
+    // Also create a linked Blueprint in New Story so full editor opens cleanly
+    const code = `BP-${String(state.stories.length + 1).padStart(3, "0")}`;
+    try {
+      const raw = window.localStorage.getItem("bps_blueprints_v1");
+      const list = raw ? (JSON.parse(raw) as BlueprintStory[]) : [];
+      const bp = createEmptyBlueprint(code, quickFormat, currentUser);
+      bp.title = cleanTitle;
+      bp.fullConcept = quickNotes.trim();
+      bp.shortDescription = quickNotes.trim();
+      bp.targetDuration = quickFormat === "Short" ? "45–60 seconds" : "6–7 minutes";
+      window.localStorage.setItem("bps_blueprints_v1", JSON.stringify([bp, ...list]));
+    } catch {
+      // ignore storage errors
+    }
+
+    setSelectedDateStr(null);
+    if (openFullEditor) {
+      router.push(`/stories/${encodeURIComponent(storyId)}`);
+    }
+  };
 
   const [todayDate, setTodayDate] = useState<Date>(() => new Date(2026, 11, 18));
   const todayYMD = useMemo(() => formatYMD(todayDate), [todayDate]);
@@ -150,7 +208,7 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5">
       <PageHeader
         title="Production Calendar"
         subtitle="Click any video on the calendar to open its complete detail page."
@@ -168,28 +226,9 @@ export default function DashboardPage() {
         }
       />
 
-      {/* Admin Only: Switch View Between All Team, Yuvraj, Shuvashish, and Advit */}
-      {isAdmin && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[20px] border border-[#2563EB]/25 bg-[#2563EB]/6 px-4 py-2.5">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#2563EB] dark:text-[#93C5FD]">
-            Admin View
-          </span>
-          <PillNav
-            activeKey={adminViewFilter}
-            onSelect={(k) => setAdminViewFilter(k as AdminViewFilter)}
-            items={[
-              { key: "ALL", label: "All Team" },
-              { key: "Yuvraj", label: "Yuvraj" },
-              { key: "Shuvashish", label: "Shuvashish" },
-              { key: "Advit", label: "Advit" },
-            ]}
-          />
-        </div>
-      )}
-
       {/* Next Up Focus Strip (1-glance summary before the Calendar) */}
       {(nextShort || nextLong) && (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-2.5 sm:grid-cols-2">
           <Link
             href={nextLong ? `/stories/${nextLong.id}` : "/stories"}
             className={`flex items-center justify-between gap-3 rounded-[20px] border px-4 py-3 transition ${FORMAT_COLOR_THEMES["Long-form"].softLinkClass}`}
@@ -230,10 +269,10 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Top Controls: Filter + Weekly Quota + Month Nav */}
-      <Card className="p-4 space-y-3">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-3">
+      {/* Unified Command Bar: Filter + Admin View + Weekly Quota + Month Nav */}
+      <Card className="p-3.5 space-y-2.5">
+        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex flex-wrap items-center gap-2.5">
             <PillNav
               activeKey={formatFilter}
               onSelect={(k) => setFormatFilter(k as typeof formatFilter)}
@@ -243,6 +282,18 @@ export default function DashboardPage() {
                 { key: "Long-form", label: "Long Video" },
               ]}
             />
+            {isAdmin && (
+              <PillNav
+                activeKey={adminViewFilter}
+                onSelect={(k) => setAdminViewFilter(k as AdminViewFilter)}
+                items={[
+                  { key: "ALL", label: "All Team" },
+                  { key: "Yuvraj", label: "Yuvraj" },
+                  { key: "Shuvashish", label: "Shuvashish" },
+                  { key: "Advit", label: "Advit" },
+                ]}
+              />
+            )}
 
             <span className="rounded-full border border-[var(--border-card)] bg-[var(--bg-elevated)] px-3 py-1.5 font-mono text-xs text-[var(--text-muted)]">
               This Week: <strong className="text-[var(--text-primary)]">{thisWeekStats.shorts}/3</strong> Shorts ·{" "}
@@ -276,16 +327,16 @@ export default function DashboardPage() {
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-[#2563EB]" /> Today (Blue)
           </span>
-          <span className="inline-flex items-center gap-1.5">
+          <span className="hidden sm:inline-flex items-center gap-1.5">
             <span className={`h-2.5 w-2.5 rounded-full ${FORMAT_COLOR_THEMES["Long-form"].dotClass}`} /> Upcoming Long Video (Purple)
           </span>
-          <span className="inline-flex items-center gap-1.5">
+          <span className="hidden sm:inline-flex items-center gap-1.5">
             <span className={`h-2.5 w-2.5 rounded-full ${FORMAT_COLOR_THEMES.Short.dotClass}`} /> Upcoming Short Video (Orange)
           </span>
-          <span className="inline-flex items-center gap-1.5">
+          <span className="hidden sm:inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-[#DC2626]" /> Past Completed (Red)
           </span>
-          <span className="inline-flex items-center gap-1.5">
+          <span className="hidden sm:inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-slate-400 dark:bg-slate-600" /> Completed (Grey)
           </span>
         </div>
@@ -347,7 +398,17 @@ export default function DashboardPage() {
             return (
               <div
                 key={cell.dateStr}
-                className={`min-h-[64px] sm:min-h-[115px] rounded-xl sm:rounded-2xl border p-1 sm:p-2.5 transition overflow-hidden ${cellBgClass} ${
+                role="button"
+                tabIndex={0}
+                onClick={() => openDateModal(cell.dateStr)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    openDateModal(cell.dateStr);
+                  }
+                }}
+                title="Click to add or view stories on this date"
+                className={`min-h-[60px] sm:min-h-[92px] rounded-xl sm:rounded-2xl border p-1 sm:p-2 transition overflow-hidden cursor-pointer hover:ring-2 hover:ring-[#2563EB]/40 ${cellBgClass} ${
                   isToday && isFilledDark ? "ring-2 ring-[#2563EB]" : ""
                 }`}
               >
@@ -402,6 +463,7 @@ export default function DashboardPage() {
                       <Link
                         key={st.id}
                         href={`/stories/${st.id}`}
+                        onClick={(e) => e.stopPropagation()}
                         className={`block w-full text-left rounded-lg sm:rounded-xl px-1 sm:px-2.5 py-0.5 sm:py-1.5 text-[9px] sm:text-[11px] font-semibold transition ${pillClass}`}
                       >
                         <div className="flex items-center gap-1 truncate">
@@ -423,6 +485,125 @@ export default function DashboardPage() {
           })}
         </div>
       </Card>
+
+      {/* Date Click Modal: View Existing & Quick-Create Extra Short / Long Story */}
+      <Modal
+        open={Boolean(selectedDateStr)}
+        onClose={() => setSelectedDateStr(null)}
+        title={selectedDateStr ? `Schedule on ${selectedDateStr}` : "Schedule Story"}
+        maxWidth="max-w-lg"
+      >
+        {selectedDateStr && (
+          <div className="space-y-4">
+            {/* Existing stories on this date */}
+            {calendarStories.filter((s) => s.uploadDate === selectedDateStr).length > 0 && (
+              <div className="space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Already Scheduled on This Date
+                </div>
+                {calendarStories
+                  .filter((s) => s.uploadDate === selectedDateStr)
+                  .map((st) => {
+                    const th = FORMAT_COLOR_THEMES[st.format === "Short" ? "Short" : "Long-form"];
+                    return (
+                      <Link
+                        key={st.id}
+                        href={`/stories/${st.id}`}
+                        onClick={() => setSelectedDateStr(null)}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-xs font-semibold hover:border-[#2563EB]/50"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${th.dotClass}`} />
+                          <span className="truncate text-[var(--text-primary)]">{st.title}</span>
+                        </div>
+                        <span className="inline-flex items-center gap-1 text-[#2563EB] shrink-0">
+                          Open <ExternalLink className="h-3 w-3" />
+                        </span>
+                      </Link>
+                    );
+                  })}
+              </div>
+            )}
+
+            {/* Quick Add Extra Short / Long Story */}
+            <div className="space-y-3 border-t border-[var(--border-card)] pt-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                Add New / Extra Video on {selectedDateStr}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setQuickFormat("Short")}
+                  className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full border text-xs font-bold transition ${
+                    quickFormat === "Short"
+                      ? FORMAT_COLOR_THEMES.Short.activePillClass
+                      : `border-[var(--border-card)] bg-[var(--bg-elevated)] ${FORMAT_COLOR_THEMES.Short.inactiveHoverClass}`
+                  }`}
+                >
+                  <Smartphone className="h-4 w-4" />
+                  Short Video
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQuickFormat("Long-form")}
+                  className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full border text-xs font-bold transition ${
+                    quickFormat === "Long-form"
+                      ? FORMAT_COLOR_THEMES["Long-form"].activePillClass
+                      : `border-[var(--border-card)] bg-[var(--bg-elevated)] ${FORMAT_COLOR_THEMES["Long-form"].inactiveHoverClass}`
+                  }`}
+                >
+                  <Film className="h-4 w-4" />
+                  Long Video
+                </button>
+              </div>
+
+              <div>
+                <label className={labelClass}>Story Title</label>
+                <input
+                  autoFocus
+                  className={inputClass + " font-heading font-semibold"}
+                  placeholder="Enter video title..."
+                  value={quickTitle}
+                  onChange={(e) => setQuickTitle(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label className={labelClass}>Concept / Notes (Optional)</label>
+                <textarea
+                  rows={2}
+                  className={inputClass + " min-h-[72px] text-xs"}
+                  placeholder="Short idea or production notes..."
+                  value={quickNotes}
+                  onChange={(e) => setQuickNotes(e.target.value)}
+                />
+              </div>
+
+              <div className="flex flex-col sm:flex-row justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={!quickTitle.trim()}
+                  onClick={() => handleQuickCreate(false)}
+                  className={secondaryBtnClass + " justify-center disabled:opacity-50"}
+                >
+                  <CalendarPlus className="h-4 w-4" />
+                  Schedule on Date
+                </button>
+                <button
+                  type="button"
+                  disabled={!quickTitle.trim()}
+                  onClick={() => handleQuickCreate(true)}
+                  className={primaryBtnClass + " justify-center disabled:opacity-50"}
+                >
+                  <Plus className="h-4 w-4" />
+                  Create &amp; Open Details
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

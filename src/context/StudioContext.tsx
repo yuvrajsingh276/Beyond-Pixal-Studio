@@ -131,7 +131,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
           configured?: boolean;
           stories?: Story[] | null;
         };
-        if (!cancelled && syncData?.configured && Array.isArray(syncData.stories) && syncData.stories.length > 0) {
+        if (!cancelled && syncData?.configured && Array.isArray(syncData.stories)) {
           setState((prev) => ({
             ...prev,
             stories: syncData.stories as Story[],

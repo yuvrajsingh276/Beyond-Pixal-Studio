@@ -125,7 +125,7 @@ export function PillNav({
   className?: string;
 }) {
   return (
-    <div className={`inline-flex flex-wrap gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-elevated)] p-1 ${className}`}>
+    <div className={`inline-flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-full border border-[var(--border-card)] bg-[var(--bg-elevated)] p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${className}`}>
       {items.map((item) => {
         const active = item.key === activeKey;
         return (
@@ -133,7 +133,7 @@ export function PillNav({
             key={item.key}
             type="button"
             onClick={() => onSelect(item.key)}
-            className={`min-h-[36px] rounded-full px-3.5 text-xs font-semibold transition ${
+            className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition ${
               active
                 ? "bg-[#2563EB] text-white shadow-sm"
                 : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"

@@ -163,7 +163,10 @@ function StoryDetailContent() {
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/stories" className={secondaryBtnClass + " min-h-[40px] px-3.5 text-xs"}>
+          <Link
+            href={`/stories?code=${encodeURIComponent(story.code)}`}
+            className={secondaryBtnClass + " min-h-[40px] px-3.5 text-xs"}
+          >
             Edit in New Story
           </Link>
           {canEdit && (isAdmin || !story.createdBy || story.createdBy === currentUser) && (

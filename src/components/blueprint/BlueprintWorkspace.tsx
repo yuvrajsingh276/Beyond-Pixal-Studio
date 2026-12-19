@@ -88,6 +88,115 @@ export function BlueprintWorkspace() {
   const [importOpen, setImportOpen] = useState(false);
   const [rawMd, setRawMd] = useState("");
   const [parsedPreview, setParsedPreview] = useState<BlueprintStory | null>(null);
+  const [mdExtracting, setMdExtracting] = useState(false);
+  const [mdExtractSource, setMdExtractSource] = useState<"gemini" | "local" | null>(null);
+
+  const extractMarkdownStory = async (markdownText: string) => {
+    const trimmed = markdownText.trim();
+    if (!trimmed) return;
+    const code = `BP-${String(blueprints.length + 1).padStart(3, "0")}`;
+    const baseParsed = parseBlueprintMarkdown(trimmed, code);
+
+    setMdExtracting(true);
+    setMdExtractSource(null);
+    try {
+      const res = await fetch("/api/ai-extract-md", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ markdown: trimmed }),
+      });
+      const data = await res.json();
+      if (data?.ok && data.source === "gemini" && data.story) {
+        const g = data.story;
+        const partId = baseParsed.parts[0]?.id ?? `part-${Date.now()}`;
+        const aiScenes: BlueprintScene[] = Array.isArray(g.scenes) && g.scenes.length > 0
+          ? g.scenes.map(
+              (
+                sc: {
+                  title?: string;
+                  durationSeconds?: number;
+                  narration?: string;
+                  visualDescription?: string;
+                  cameraMovement?: string;
+                  productionMethod?: BlueprintScene["productionMethod"];
+                  aiPrompt?: string;
+                },
+                idx: number
+              ) => ({
+                ...createEmptyScene(partId, idx + 1),
+                title: sc.title || `Scene ${idx + 1}`,
+                durationSeconds: Number(sc.durationSeconds) || 25,
+                exactNarration: sc.narration || "",
+                visualDescription: sc.visualDescription || "",
+                cameraMovement: sc.cameraMovement || "Slow Push-in",
+                productionMethod: sc.productionMethod || "Blender 3D",
+                aiPlan: {
+                  ...createEmptyScene(partId, idx + 1).aiPlan,
+                  imagePrompt: sc.aiPrompt || "",
+                },
+              })
+            )
+          : baseParsed.parts[0]?.scenes ?? [];
+
+        const extractedFormat: VideoFormat =
+          g.format === "Short" ? "Short" : "Long-form";
+
+        setParsedPreview({
+          ...baseParsed,
+          title: g.title || baseParsed.title,
+          format: extractedFormat,
+          category: g.category || baseParsed.category,
+          shortDescription: g.concept || baseParsed.shortDescription,
+          fullConcept: g.concept || baseParsed.fullConcept,
+          script: {
+            ...baseParsed.script,
+            hook: g.hook || baseParsed.script.hook,
+            fullNarration: g.fullNarration || baseParsed.script.fullNarration,
+          },
+          parts: [
+            {
+              ...(baseParsed.parts[0] ?? {
+                id: partId,
+                partNumber: 1,
+                title: "Part 1 — Imported Story",
+                description: g.concept || "",
+                narrativePurpose: "Imported from MD",
+                startTimestamp: "00:00",
+                endTimestamp: "05:00",
+                targetDuration: "5m",
+                narration: g.fullNarration || "",
+                visualSummary: "",
+                status: "In Progress",
+                assignedPerson: currentUser,
+                productionNotes: "",
+              }),
+              scenes: aiScenes,
+            },
+          ],
+          publishing: {
+            ...baseParsed.publishing,
+            videoTitle: g.youtubeTitle || baseParsed.publishing.videoTitle,
+            alternativeTitles:
+              g.alternativeTitles || baseParsed.publishing.alternativeTitles,
+            description: g.youtubeDescription || baseParsed.publishing.description,
+            tags: g.tags || baseParsed.publishing.tags,
+            hashtags: g.hashtags || baseParsed.publishing.hashtags,
+            thumbnailPrompt:
+              g.thumbnailPrompt || baseParsed.publishing.thumbnailPrompt,
+          },
+        });
+        setMdExtractSource("gemini");
+        return;
+      }
+    } catch {
+      // Fallback to local parser below
+    } finally {
+      setMdExtracting(false);
+    }
+
+    setParsedPreview(baseParsed);
+    setMdExtractSource("local");
+  };
 
   // Calendar Preview Modal (Mark Story Complete -> Green Open Slots)
   const [calPreviewOpen, setCalPreviewOpen] = useState(false);
@@ -254,14 +363,18 @@ export function BlueprintWorkspace() {
       if (cancelled) return;
       try {
         const raw = window.localStorage.getItem(STORAGE_KEY);
+        const queryCode = new URLSearchParams(window.location.search).get("code");
         if (raw) {
           const parsed = JSON.parse(raw) as BlueprintStory[];
           if (Array.isArray(parsed) && parsed.length > 0) {
             setBlueprints(parsed);
-            setSelectedBpId(parsed[0].id);
+            const matched = queryCode
+              ? parsed.find((b) => b.code.toLowerCase() === queryCode.toLowerCase())
+              : null;
+            setSelectedBpId((matched ?? parsed[0]).id);
           }
         } else {
-          const fresh = [createEmptyBlueprint("BP-001", "Short")];
+          const fresh = [createEmptyBlueprint("BP-001", "Short", currentUser)];
           setBlueprints(fresh);
           setSelectedBpId(fresh[0].id);
           window.localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
@@ -272,13 +385,37 @@ export function BlueprintWorkspace() {
         setBpHydrated(true);
       }
     });
-    const formatTheme = getFormatTheme(activeBp.format);
-  const isShortFormat = formatTheme.isShort;
-
-  return () => {
+    return () => {
       cancelled = true;
     };
   }, []);
+
+  // Load blueprints from Supabase when connected (single source of truth)
+  useEffect(() => {
+    if (!bpHydrated || !supabaseConnected) return;
+    let cancelled = false;
+    fetch("/api/studio/sync")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { configured?: boolean; blueprints?: BlueprintStory[] | null } | null) => {
+        if (cancelled || !data?.configured || !Array.isArray(data.blueprints)) return;
+        const queryCode = new URLSearchParams(window.location.search).get("code");
+        if (data.blueprints.length > 0) {
+          setBlueprints(data.blueprints);
+          const matched = queryCode
+            ? data.blueprints.find((b) => b.code.toLowerCase() === queryCode.toLowerCase())
+            : null;
+          setSelectedBpId((matched ?? data.blueprints[0]).id);
+        } else {
+          const fresh = [createEmptyBlueprint("BP-001", "Short", currentUser)];
+          setBlueprints(fresh);
+          setSelectedBpId(fresh[0].id);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [bpHydrated, supabaseConnected, currentUser]);
 
   useEffect(() => {
     if (!bpHydrated) return;
@@ -287,7 +424,16 @@ export function BlueprintWorkspace() {
     } catch {
       // ignore quota errors
     }
-  }, [blueprints, bpHydrated]);
+    if (!supabaseConnected) return;
+    const timer = setTimeout(() => {
+      fetch("/api/studio/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ blueprints }),
+      }).catch(() => {});
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [blueprints, bpHydrated, supabaseConnected]);
 
   const visibleBlueprints = useMemo(() => {
     const list = blueprints.filter((b) => isVisibleToViewer(b.createdBy));
@@ -537,16 +683,16 @@ export function BlueprintWorkspace() {
         title="New Story"
         subtitle="Top: Story Concept · Left: Full Narration · Right: Visuals & Scenes · Bottom: YouTube Details."
         actions={
-          <>
+          <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:w-auto sm:flex-wrap sm:items-center">
             {canEdit && (
               <button
                 onClick={() => {
                   setAiFormat(activeBp.format);
                   setAiModalOpen(true);
                 }}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-gradient-to-r from-[#3924A5] to-[#2769E8] px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-[#3924A5]/30 transition hover:brightness-110"
+                className="col-span-2 sm:col-span-1 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#3924A5] to-[#2769E8] px-5 text-xs sm:text-sm font-semibold text-white shadow-lg shadow-[#3924A5]/25 transition hover:brightness-110 whitespace-nowrap"
               >
-                <Sparkles className="h-4 w-4" />
+                <Sparkles className="h-4 w-4 shrink-0" />
                 AI Story Writer
               </button>
             )}
@@ -558,9 +704,9 @@ export function BlueprintWorkspace() {
                   setBlueprints((prev) => [created, ...prev]);
                   setSelectedBpId(created.id);
                 }}
-                className={secondaryBtnClass}
+                className={secondaryBtnClass + " justify-center min-h-[44px] px-4 text-xs sm:text-sm whitespace-nowrap"}
               >
-                <Plus className="h-4 w-4" />
+                <Plus className="h-4 w-4 shrink-0" />
                 New Story
               </button>
             )}
@@ -570,13 +716,13 @@ export function BlueprintWorkspace() {
                   setParsedPreview(null);
                   setImportOpen(true);
                 }}
-                className={secondaryBtnClass}
+                className={secondaryBtnClass + " justify-center min-h-[44px] px-4 text-xs sm:text-sm whitespace-nowrap"}
               >
-                <Upload className="h-4 w-4" />
+                <Upload className="h-4 w-4 shrink-0" />
                 Import MD
               </button>
             )}
-          </>
+          </div>
         }
       />
 
@@ -594,8 +740,8 @@ export function BlueprintWorkspace() {
 
       {/* Admin Only: Switch View Between All Team, Yuvraj, Shuvashish, and Advit */}
       {isAdmin && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[20px] border border-[#2563EB]/25 bg-[#2563EB]/6 px-4 py-2.5">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#2563EB] dark:text-[#93C5FD]">
+        <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between rounded-[20px] border border-[#2563EB]/25 bg-[#2563EB]/6 px-4 py-2.5">
+          <span className="text-xs font-bold uppercase tracking-wider text-[#2563EB] dark:text-[#93C5FD] shrink-0">
             Admin View
           </span>
           <PillNav
@@ -612,7 +758,7 @@ export function BlueprintWorkspace() {
       )}
 
       {/* Story Switcher */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex items-center gap-2 overflow-x-auto touch-pan-x pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {visibleBlueprints.map((bp) => {
           const bpTheme = getFormatTheme(bp.format);
           const isActive = bp.id === activeBp.id;
@@ -620,19 +766,19 @@ export function BlueprintWorkspace() {
             <button
               key={bp.id}
               onClick={() => setSelectedBpId(bp.id)}
-              className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition ${
+              className={`min-h-[40px] shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-full border px-4 text-xs font-semibold transition ${
                 isActive
                   ? bpTheme.activePillClass
                   : "border-[var(--border-card)] bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
               <span
-                className={`h-2 w-2 rounded-full ${
+                className={`h-2 w-2 shrink-0 rounded-full ${
                   isActive ? "bg-white" : bpTheme.dotClass
                 }`}
               />
               <span className="font-mono">{bp.code}</span>
-              <span>{bp.title}</span>
+              <span className="max-w-[200px] truncate">{bp.title}</span>
               {isAdmin && bp.createdBy && (
                 <span className="opacity-75">({bp.createdBy})</span>
               )}
@@ -642,7 +788,7 @@ export function BlueprintWorkspace() {
       </div>
 
       {/* 3-Step Guided Flow Indicator */}
-      <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-3">
         {[
           ["1. Story & Narration", "Concept + Hinglish script"],
           ["2. Visuals & Scenes", "3D scenes + 8-tab editor"],
@@ -650,98 +796,98 @@ export function BlueprintWorkspace() {
         ].map(([stepTitle, stepSub], i) => (
           <div
             key={stepTitle}
-            className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] px-3.5 py-2.5"
+            className="flex flex-col justify-center min-h-[54px] rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-2.5"
           >
-            <div className="font-heading font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-              <span className={`flex h-5 w-5 items-center justify-center rounded-full font-mono text-[10px] font-bold ${formatTheme.stepBadgeClass}`}>
+            <div className="font-heading font-bold text-[var(--text-primary)] flex items-center gap-2">
+              <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-bold ${formatTheme.stepBadgeClass}`}>
                 {i + 1}
               </span>
               <span className="truncate">{stepTitle.replace(/^\d+\.\s*/, "")}</span>
             </div>
-            <div className="mt-0.5 truncate text-[11px] text-[var(--text-muted)] hidden sm:block">
+            <div className="mt-0.5 pl-7 truncate text-[11px] text-[var(--text-muted)]">
               {stepSub}
             </div>
           </div>
         ))}
       </div>
 
-      {/* 1. SABSE UPAR: STORY KYA HAI (Story Concept & Overview) */}
+      {/* 1. STORY CONCEPT (Category & Target Audience removed per user request) */}
       <BorderGlow>
-        <Card className={`p-5 sm:p-6 space-y-4 transition-colors ${formatTheme.softCardClass}`}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <BookOpen className={`h-4 w-4 ${formatTheme.accentTextClass}`} />
+        <Card className={`p-4 sm:p-6 space-y-4 transition-colors ${formatTheme.softCardClass}`}>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-2">
+              <BookOpen className={`h-4 w-4 shrink-0 ${formatTheme.accentTextClass}`} />
               <span className={`font-heading text-sm font-bold uppercase tracking-wider ${formatTheme.accentTextClass}`}>
-                Story Kya Hai (Story Concept)
+                Story Concept
               </span>
-              <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${formatTheme.badgeClass}`}>
+              <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap ${formatTheme.badgeClass}`}>
                 {activeBp.code} · {formatTheme.label}
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
               <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border-card)] bg-[var(--bg-elevated)] p-1">
                 <button
                   type="button"
                   disabled={!canEdit}
-                  onClick={() => patchBp({ format: "Short" })}
-                  className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold transition ${
+                  onClick={() =>
+                    patchBp({
+                      format: "Short",
+                      targetDuration: "45–60 seconds",
+                    })
+                  }
+                  className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full border px-4 text-xs font-bold transition whitespace-nowrap ${
                     isShortFormat
                       ? FORMAT_COLOR_THEMES.Short.activePillClass
                       : `border-transparent ${FORMAT_COLOR_THEMES.Short.inactiveHoverClass}`
                   }`}
                 >
-                  <Smartphone className="h-3.5 w-3.5" />
+                  <Smartphone className="h-3.5 w-3.5 shrink-0" />
                   Short Video
                 </button>
                 <button
                   type="button"
                   disabled={!canEdit}
-                  onClick={() => patchBp({ format: "Long-form" })}
-                  className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold transition ${
+                  onClick={() =>
+                    patchBp({
+                      format: "Long-form",
+                      targetDuration: "6–7 minutes",
+                    })
+                  }
+                  className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full border px-4 text-xs font-bold transition whitespace-nowrap ${
                     !isShortFormat
                       ? FORMAT_COLOR_THEMES["Long-form"].activePillClass
                       : `border-transparent ${FORMAT_COLOR_THEMES["Long-form"].inactiveHoverClass}`
                   }`}
                 >
-                  <Film className="h-3.5 w-3.5" />
+                  <Film className="h-3.5 w-3.5 shrink-0" />
                   Long Video
                 </button>
               </div>
-              <span className="text-xs text-[var(--text-muted)] font-mono">
+              <span className="rounded-full border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-1.5 text-[11px] font-mono text-[var(--text-muted)] whitespace-nowrap">
                 {activeBp.language} · {activeBp.targetDuration}
               </span>
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className={labelClass}>Story Title</label>
-              <input
-                className={inputClass + " font-heading font-semibold"}
-                disabled={!canEdit}
-                value={activeBp.title}
-                onChange={(e) => patchBp({ title: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className={labelClass}>Category & Target Audience</label>
-              <input
-                className={inputClass}
-                disabled={!canEdit}
-                value={`${activeBp.category} — ${activeBp.targetAudience}`}
-                onChange={(e) => patchBp({ category: e.target.value })}
-              />
-            </div>
+          <div>
+            <label className={labelClass}>Story Title</label>
+            <input
+              className={inputClass + " min-h-[44px] font-heading font-semibold"}
+              disabled={!canEdit}
+              placeholder="Enter story title..."
+              value={activeBp.title}
+              onChange={(e) => patchBp({ title: e.target.value })}
+            />
           </div>
 
           <div>
-            <label className={labelClass}>Story Concept / Summary (Is video mein kya hoga?)</label>
+            <label className={labelClass}>Story Concept / Summary</label>
             <textarea
-              rows={2}
+              rows={3}
               disabled={!canEdit}
-              className={inputClass + " min-h-[72px]"}
-              placeholder="Write the core story concept..."
+              className={inputClass + " min-h-[88px] leading-relaxed"}
+              placeholder="Write what happens in this video..."
               value={activeBp.fullConcept || activeBp.shortDescription}
               onChange={(e) =>
                 patchBp({ fullConcept: e.target.value, shortDescription: e.target.value })
@@ -752,7 +898,7 @@ export function BlueprintWorkspace() {
       </BorderGlow>
 
       {/* 2. SPLIT WORKSPACE: EK TARAF PURA NARRATION | EK TARAF VISUAL KYA-KYA AAYEGA */}
-      <div className="grid gap-5 lg:grid-cols-12">
+      <div className="grid gap-5 lg:grid-cols-12 items-start">
         {/* LEFT: PURA NARRATION */}
         <Card className="p-5 sm:p-6 space-y-4 lg:col-span-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1192,11 +1338,18 @@ export function BlueprintWorkspace() {
                     reader.onload = () => {
                       const text = String(reader.result ?? "");
                       setRawMd(text);
+                      extractMarkdownStory(text);
                     };
                     reader.readAsText(f);
                   }}
                 />
               </label>
+              {mdExtracting && (
+                <div className="flex items-center gap-2 rounded-xl border border-[#2563EB]/35 bg-[#2563EB]/10 px-3.5 py-2.5 text-xs font-semibold text-[#2563EB] dark:text-[#93C5FD]">
+                  <Sparkles className="h-4 w-4 animate-spin" />
+                  Extracting story, scenes, narration &amp; YouTube details with Gemini AI...
+                </div>
+              )}
               <textarea
                 rows={10}
                 className={inputClass + " min-h-[220px] font-mono text-xs"}
@@ -1205,29 +1358,36 @@ export function BlueprintWorkspace() {
                 onChange={(e) => setRawMd(e.target.value)}
               />
               <div className="flex justify-end gap-2">
-                <button onClick={() => setImportOpen(false)} className={secondaryBtnClass}>
+                <button
+                  onClick={() => setImportOpen(false)}
+                  disabled={mdExtracting}
+                  className={secondaryBtnClass}
+                >
                   Cancel
                 </button>
                 <button
-                  onClick={() => {
-                    if (!rawMd.trim()) return;
-                    const code = `BP-${String(blueprints.length + 1).padStart(3, "0")}`;
-                    setParsedPreview(parseBlueprintMarkdown(rawMd, code));
-                  }}
+                  disabled={mdExtracting || !rawMd.trim()}
+                  onClick={() => extractMarkdownStory(rawMd)}
                   className={primaryBtnClass}
                 >
-                  Parse & Preview
+                  <Sparkles className="h-4 w-4" />
+                  {mdExtracting ? "Extracting..." : "Extract with AI & Preview"}
                 </button>
               </div>
             </>
           ) : (
             <div className="space-y-4">
-              <div className="rounded-xl border border-[#16A34A]/35 bg-[#16A34A]/10 p-3 text-xs text-[#16A34A] dark:text-emerald-300">
-                Parsed <strong>{parsedPreview.parts.length} Part(s)</strong> and{" "}
-                <strong>
-                  {parsedPreview.parts.reduce((a, p) => a + p.scenes.length, 0)} Scene(s)
-                </strong>
-                .
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#16A34A]/35 bg-[#16A34A]/10 p-3 text-xs text-[#16A34A] dark:text-emerald-300">
+                <span>
+                  Extracted <strong>{parsedPreview.parts.length} Part(s)</strong> and{" "}
+                  <strong>
+                    {parsedPreview.parts.reduce((a, p) => a + p.scenes.length, 0)} Scene(s)
+                  </strong>
+                  .
+                </span>
+                <span className="rounded-full bg-[#16A34A]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
+                  {mdExtractSource === "gemini" ? "Gemini AI Extracted" : "Local MD Parsed"}
+                </span>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>

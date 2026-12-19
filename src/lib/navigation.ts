@@ -37,6 +37,14 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Completed & uploaded videos archive",
   },
   {
+    id: "youtube-analysis",
+    label: "YouTube Analysis",
+    shortLabel: "YT Analysis",
+    href: "/youtube-analysis",
+    group: "Workspace",
+    description: "YouTube SEO analyzer, tag optimizer & direct channel sync",
+  },
+  {
     id: "settings",
     label: "Settings",
     shortLabel: "Settings",

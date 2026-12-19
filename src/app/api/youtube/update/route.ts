@@ -1,0 +1,123 @@
+import { NextResponse } from "next/server";
+import {
+  getValidYouTubeAccessToken,
+  resolveChannelAccess,
+} from "@/lib/youtubeApi";
+
+interface UpdateVideoPayload {
+  owner?: string;
+  videoId: string;
+  title: string;
+  description: string;
+  tags: string[];
+  privacyStatus?: "public" | "unlisted" | "private";
+  categoryId?: string;
+}
+
+export async function POST(req: Request) {
+  try {
+    const body = (await req.json()) as UpdateVideoPayload;
+    const access = await resolveChannelAccess(body.owner);
+    if (!access.allowed) {
+      return NextResponse.json(
+        { ok: false, error: "Forbidden: you can only update your own YouTube channel." },
+        { status: 403 }
+      );
+    }
+
+    const { accessToken } = await getValidYouTubeAccessToken(access.owner);
+    if (!accessToken) {
+      return NextResponse.json(
+        { ok: false, error: `Connect ${access.owner}'s YouTube channel first to save changes live.` },
+        { status: 401 }
+      );
+    }
+
+    const videoId = (body.videoId || "").trim();
+    if (!videoId) {
+      return NextResponse.json(
+        { ok: false, error: "Missing YouTube video ID." },
+        { status: 400 }
+      );
+    }
+
+    const getRes = await fetch(
+      `https://www.googleapis.com/youtube/v3/videos?part=snippet,status&id=${encodeURIComponent(
+        videoId
+      )}`,
+      { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" }
+    );
+
+    if (!getRes.ok) {
+      return NextResponse.json(
+        { ok: false, error: "Could not read existing YouTube video metadata." },
+        { status: 500 }
+      );
+    }
+
+    const existing = (await getRes.json()) as {
+      items?: Array<{
+        snippet?: Record<string, unknown>;
+        status?: { privacyStatus?: string };
+      }>;
+    };
+
+    const current = existing.items?.[0];
+    if (!current) {
+      return NextResponse.json(
+        { ok: false, error: `Video not found on ${access.owner}'s YouTube channel.` },
+        { status: 404 }
+      );
+    }
+
+    const updatedSnippet = {
+      ...current.snippet,
+      title: body.title.trim().slice(0, 100),
+      description: body.description.slice(0, 5000),
+      tags: body.tags.map((t) => t.trim()).filter(Boolean).slice(0, 35),
+      categoryId: body.categoryId || (current.snippet?.categoryId as string) || "27",
+    };
+
+    const updatedStatus = {
+      privacyStatus:
+        body.privacyStatus || current.status?.privacyStatus || "private",
+    };
+
+    const putRes = await fetch(
+      "https://www.googleapis.com/youtube/v3/videos?part=snippet,status",
+      {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          id: videoId,
+          snippet: updatedSnippet,
+          status: updatedStatus,
+        }),
+      }
+    );
+
+    if (!putRes.ok) {
+      const errText = await putRes.text();
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `YouTube API update failed (${putRes.status}): ${errText.slice(0, 180)}`,
+        },
+        { status: putRes.status }
+      );
+    }
+
+    return NextResponse.json({
+      ok: true,
+      message: `Updated directly on ${access.owner}'s YouTube channel!`,
+    });
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Failed to update YouTube video." },
+      { status: 500 }
+    );
+  }
+}

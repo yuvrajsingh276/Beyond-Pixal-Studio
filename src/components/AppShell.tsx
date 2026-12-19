@@ -22,12 +22,12 @@ import {
   Sparkles,
   CheckCircle2,
   LogOut,
+  TrendingUp,
 } from "lucide-react";
 import { NAV_GROUPS, NAV_ITEMS } from "@/lib/navigation";
 import { useStudio } from "@/context/StudioContext";
 import { useAuth } from "@/components/AuthGate";
 import { AnimatedThemeToggler } from "@/components/magicui/AnimatedThemeToggler";
-import { PixelBackground } from "@/components/ambient/PixelBackground";
 
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   dashboard: LayoutDashboard,
@@ -44,6 +44,7 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   analytics: BarChart3,
   team: Users,
   settings: Settings,
+  "youtube-analysis": TrendingUp,
 };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -264,10 +265,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {children}
         </main>
 
-        {/* Deep Navy Footer Card with Cobalt Radial Glows + PixelBackground */}
+        {/* Deep Navy Footer Card with Cobalt Radial Glows */}
         <footer className="mx-auto w-full max-w-6xl px-4 pb-8 sm:px-6 lg:px-8">
           <div className="relative overflow-hidden rounded-[20px] border border-[#22202B] bg-[#0F172A] dark:bg-[#121118] px-6 py-8 text-slate-200 shadow-xl">
-            <PixelBackground color="rgba(147, 197, 253, 0.16)" speed={0.00035} drift={0.0025} />
             <div
               aria-hidden="true"
               className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full bg-[#2563EB]/20 blur-3xl"
