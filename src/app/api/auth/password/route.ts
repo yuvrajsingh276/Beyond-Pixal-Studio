@@ -6,6 +6,7 @@ import {
   setUserPassword,
   verifyUserPassword,
 } from "@/lib/authPasswords";
+import { readJsonBody } from "@/lib/requestValidation";
 
 interface PasswordRequest {
   action?: "change" | "reset";
@@ -20,8 +21,21 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "Please sign in first." }, { status: 401 });
   }
   try {
-    const body = (await req.json()) as PasswordRequest;
-    const action = body.action === "reset" ? "reset" : "change";
+    const parsedBody = await readJsonBody<PasswordRequest>(req, 4 * 1024);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ ok: false, error: "Invalid password request." }, { status: parsedBody.status });
+    }
+    const body = parsedBody.data;
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ ok: false, error: "Invalid password request." }, { status: 400 });
+    }
+    if (body.action !== undefined && body.action !== "change" && body.action !== "reset") {
+      return NextResponse.json({ ok: false, error: "Invalid password action." }, { status: 400 });
+    }
+    const action = body.action ?? "change";
+    if (body.targetUser !== undefined && typeof body.targetUser !== "string") {
+      return NextResponse.json({ ok: false, error: "Invalid target user." }, { status: 400 });
+    }
     const targetUser = (body.targetUser ?? sessionUser).trim();
     if (!isValidStudioUser(targetUser)) {
       return NextResponse.json({ ok: false, error: "Invalid target user." }, { status: 400 });
@@ -39,8 +53,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, message: `${targetUser}'s password has been reset to default.` });
     }
     const newPassword = body.newPassword ?? "";
-    if (newPassword.length < 10) {
-      return NextResponse.json({ ok: false, error: "New password must be at least 10 characters." }, { status: 400 });
+    if (newPassword.length < 10 || newPassword.length > 256) {
+      return NextResponse.json({ ok: false, error: "New password must be between 10 and 256 characters." }, { status: 400 });
     }
     if (!isAdmin || targetUser === sessionUser) {
       const validCurrent = await verifyUserPassword(sessionUser, body.currentPassword ?? "");
