@@ -58,14 +58,17 @@ export async function resolveChannelAccess(
   return { allowed: true, sessionUser, isAdmin: false, owner: ownChannel };
 }
 
-export function isYouTubeOAuthConfigured(): boolean {
-  const hasCredentials = Boolean(
+export function areYouTubeClientCredentialsConfigured(): boolean {
+  return Boolean(
     process.env.YOUTUBE_CLIENT_ID?.trim() &&
       process.env.YOUTUBE_CLIENT_SECRET?.trim()
   );
+}
+
+export function isYouTubeOAuthConfigured(): boolean {
   const hasProductionRedirect = process.env.NODE_ENV !== "production" ||
     Boolean(process.env.YOUTUBE_REDIRECT_URI?.trim());
-  return hasCredentials && hasProductionRedirect;
+  return areYouTubeClientCredentialsConfigured() && hasProductionRedirect;
 }
 
 export function getYouTubeRedirectUri(reqUrl?: string): string {
@@ -106,7 +109,7 @@ export async function getValidYouTubeAccessToken(owner: ChannelOwner): Promise<{
     }
 
     // Never send an expired bearer token back to the YouTube API.
-    if (!parsed.refresh_token || !isYouTubeOAuthConfigured()) {
+    if (!parsed.refresh_token || !areYouTubeClientCredentialsConfigured()) {
       return { accessToken: null };
     }
 
