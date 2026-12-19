@@ -437,7 +437,11 @@ export function BlueprintWorkspace() {
       fetch("/api/studio/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ blueprints }),
+        body: JSON.stringify({
+          blueprints: isAdmin
+            ? blueprints
+            : blueprints.filter((blueprint) => (blueprint.createdBy || "Yuvraj") === currentUser),
+        }),
       }).catch(() => {});
     }, 600);
     return () => clearTimeout(timer);
