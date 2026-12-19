@@ -14,7 +14,8 @@ function getConfiguredDefaultPassword(username: StudioUsername): string | null {
     Shuvashish: "SHUVASHISH_PASSWORD",
     Advit: "ADVIT_PASSWORD",
   }[username];
-  return process.env[key]?.trim() || null;
+  const password = process.env[key] || "";
+  return password.length >= 10 && password.length <= 256 ? password : null;
 }
 
 export function hashPassword(password: string): string {
@@ -76,6 +77,9 @@ export async function verifyUserPassword(username: StudioUsername, password: str
 }
 
 export async function setUserPassword(username: StudioUsername, newPassword: string): Promise<{ ok: boolean; error?: string }> {
+  if (newPassword.length < 10 || newPassword.length > 256) {
+    return { ok: false, error: "Password must be between 10 and 256 characters." };
+  }
   const hashed = hashPassword(newPassword);
   if (isSupabaseConfigured()) {
     const supabase = createSupabaseAdminClient();
