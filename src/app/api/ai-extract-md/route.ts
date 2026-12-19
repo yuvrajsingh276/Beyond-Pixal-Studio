@@ -122,6 +122,7 @@ Rules:
     };
 
     const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+    if (!rawText.trim()) throw new Error("Gemini returned an empty extraction response.");
     const cleaned = rawText
       .replace(/^```json\s*/i, "")
       .replace(/^```\s*/i, "")
