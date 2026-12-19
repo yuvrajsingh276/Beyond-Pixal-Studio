@@ -21,10 +21,10 @@ export async function POST(req: Request) {
     const apiKey = process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) {
       return NextResponse.json({
-        ok: true,
-        source: "local",
-        story: null,
-      });
+        ok: false,
+        source: "gemini",
+        error: "Gemini extraction failed or is not configured.",
+      }, { status: 502 });
     }
 
     const systemInstruction = `You are a strict Markdown-to-JSON extractor for "Beyond Pixels Studio" (YouTube 3D creative operations workspace).
@@ -110,7 +110,7 @@ Rules:
       return NextResponse.json({
         ok: true,
         source: "local",
-        warning: `Gemini extraction failed ${lastErr}`,
+        error: `Gemini extraction failed ${lastErr}`,
         story: null,
       });
     }
@@ -136,9 +136,9 @@ Rules:
     });
   } catch (err) {
     return NextResponse.json({
-      ok: true,
-      source: "local",
-      warning: err instanceof Error ? err.message : "Extraction fallback",
+      ok: false,
+      source: "gemini",
+      error: err instanceof Error ? err.message : "Gemini extraction failed.",
       story: null,
     });
   }
