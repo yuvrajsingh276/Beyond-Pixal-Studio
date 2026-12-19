@@ -500,8 +500,8 @@ export function BlueprintWorkspace() {
     const set = new Set<string>();
     const activeStories = state.stories.filter((s) => !isStoryCompleted(s.id));
     // Shorts -> Mon(1), Wed(3), Fri(5); Long -> Sun(0), Tue(2), Thu(4), Sat(6) (never Mon/Wed/Fri)
-    const preferredDays = activeBp.format === "Short" ? [1, 3, 5] : [0, 2, 4, 6];
-    const limit = activeBp.format === "Short" ? 3 : 1;
+    const preferredDays = activeBpFormat === "Short" ? [1, 3, 5] : [0, 2, 4, 6];
+    const limit = activeBpFormat === "Short" ? 3 : 1;
 
     const getWeekKey = (d: Date) => {
       const start = new Date(d);
@@ -518,7 +518,7 @@ export function BlueprintWorkspace() {
 
       const wk = getWeekKey(dt);
       const sameInWeek = activeStories.filter((s) => {
-        if (s.format !== activeBp.format || !s.uploadDate) return false;
+        if (s.format !== activeBpFormat || !s.uploadDate) return false;
         const [sy, sm, sd] = s.uploadDate.split("-").map(Number);
         return getWeekKey(new Date(sy, sm - 1, sd)) === wk;
       });
