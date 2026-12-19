@@ -98,42 +98,37 @@ Rules:
     let lastErr = "";
 
     for (const model of models) {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-        apiKey
-      )}`;
-      const attempt = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents: [
-            {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      try {
+        const attempt = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            contents: [{
               role: "user",
-              parts: [
-                {
-                  text: `Extract all story, scene, narration, visual, and YouTube details from this Markdown:\n\n${markdown.slice(
-                    0,
-                    30000
-                  )}`,
-                },
-              ],
+              parts: [{
+                text: `Extract all story, scene, narration, visual, and YouTube details from this Markdown:\n\n${markdown.slice(0, 30000)}`,
+              }],
+            }],
+            generationConfig: {
+              temperature: 0.2,
+              responseMimeType: "application/json",
+              maxOutputTokens: 8192,
             },
-          ],
-          generationConfig: {
-            temperature: 0.2,
-            responseMimeType: "application/json",
-            maxOutputTokens: 8192,
-          },
-        }),
-        signal: AbortSignal.timeout(45000),
-        cache: "no-store",
-      });
+          }),
+          signal: AbortSignal.timeout(45000),
+          cache: "no-store",
+        });
 
-      if (attempt.ok) {
-        res = attempt;
-        break;
+        if (attempt.ok) {
+          res = attempt;
+          break;
+        }
+        lastErr = `(${attempt.status} ${model})`;
+      } catch {
+        lastErr = `(${model} unavailable or timed out)`;
       }
-      lastErr = `(${attempt.status} ${model})`;
     }
 
     if (!res) {
@@ -168,7 +163,7 @@ Rules:
       source: "gemini",
       story: parsed,
     });
-  } catch (err) {
+  } catch {
     return NextResponse.json({
       ok: false,
       source: "gemini",
