@@ -68,6 +68,7 @@ export async function GET(req: Request) {
         redirect_uri: getYouTubeRedirectUri(req.url),
         grant_type: "authorization_code",
       }),
+      signal: AbortSignal.timeout(15000),
       cache: "no-store",
     });
 
@@ -80,9 +81,18 @@ export async function GET(req: Request) {
     };
     if (!data.access_token) return redirectWithError(url.origin, "token_exchange_failed");
 
+    const previousRaw = cookieStore.get(getYouTubeCookieName(access.owner))?.value;
+    let previousRefreshToken: string | undefined;
+    if (previousRaw) {
+      try {
+        previousRefreshToken = (JSON.parse(previousRaw) as YouTubeTokenCookie).refresh_token;
+      } catch {
+        previousRefreshToken = undefined;
+      }
+    }
     const cookieVal: YouTubeTokenCookie = {
       access_token: data.access_token,
-      refresh_token: data.refresh_token,
+      refresh_token: data.refresh_token || previousRefreshToken,
       expires_at: Date.now() + (data.expires_in ?? 3600) * 1000,
     };
 
