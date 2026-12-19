@@ -77,6 +77,7 @@ export function BlueprintWorkspace() {
 
   const [blueprints, setBlueprints] = useState<BlueprintStory[]>([EMPTY_BLUEPRINT_TEMPLATE]);
   const [bpHydrated, setBpHydrated] = useState(false);
+  const [blueprintsCloudHydrated, setBlueprintsCloudHydrated] = useState(false);
   const [selectedBpId, setSelectedBpId] = useState<string>(EMPTY_BLUEPRINT_TEMPLATE.id);
 
   const [editingSceneRef, setEditingSceneRef] = useState<{
@@ -418,6 +419,7 @@ export function BlueprintWorkspace() {
           setBlueprints(fresh);
           setSelectedBpId(fresh[0].id);
         }
+        setBlueprintsCloudHydrated(true);
       })
       .catch(() => {});
     return () => {
@@ -432,7 +434,7 @@ export function BlueprintWorkspace() {
     } catch {
       // ignore quota errors
     }
-    if (!supabaseConnected) return;
+    if (!supabaseConnected || !blueprintsCloudHydrated) return;
     const timer = setTimeout(() => {
       fetch("/api/studio/sync", {
         method: "POST",
@@ -445,7 +447,7 @@ export function BlueprintWorkspace() {
       }).catch(() => {});
     }, 600);
     return () => clearTimeout(timer);
-  }, [blueprints, bpHydrated, supabaseConnected]);
+  }, [blueprints, bpHydrated, supabaseConnected, blueprintsCloudHydrated, isAdmin, currentUser]);
 
   const visibleBlueprints = useMemo(() => {
     const list = blueprints.filter((b) => isVisibleToViewer(b.createdBy));
