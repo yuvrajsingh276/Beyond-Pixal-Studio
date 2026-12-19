@@ -77,6 +77,7 @@ export function BlueprintWorkspace() {
 
   const [blueprints, setBlueprints] = useState<BlueprintStory[]>([EMPTY_BLUEPRINT_TEMPLATE]);
   const [bpHydrated, setBpHydrated] = useState(false);
+  const [blueprintsCloudHydrated, setBlueprintsCloudHydrated] = useState(false);
   const [selectedBpId, setSelectedBpId] = useState<string>(EMPTY_BLUEPRINT_TEMPLATE.id);
 
   const [editingSceneRef, setEditingSceneRef] = useState<{
@@ -396,7 +397,7 @@ export function BlueprintWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [currentUser]);
 
   // Load blueprints from Supabase when connected (single source of truth)
   useEffect(() => {
@@ -418,6 +419,7 @@ export function BlueprintWorkspace() {
           setBlueprints(fresh);
           setSelectedBpId(fresh[0].id);
         }
+        setBlueprintsCloudHydrated(true);
       })
       .catch(() => {});
     return () => {
@@ -432,26 +434,28 @@ export function BlueprintWorkspace() {
     } catch {
       // ignore quota errors
     }
-    if (!supabaseConnected) return;
+    if (!supabaseConnected || !blueprintsCloudHydrated) return;
     const timer = setTimeout(() => {
       fetch("/api/studio/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ blueprints }),
+        body: JSON.stringify({
+          blueprints: isAdmin
+            ? blueprints
+            : blueprints.filter((blueprint) => (blueprint.createdBy || "Yuvraj") === currentUser),
+        }),
       }).catch(() => {});
     }, 600);
     return () => clearTimeout(timer);
-  }, [blueprints, bpHydrated, supabaseConnected]);
+  }, [blueprints, bpHydrated, supabaseConnected, blueprintsCloudHydrated, isAdmin, currentUser]);
 
   const visibleBlueprints = useMemo(() => {
     const list = blueprints.filter((b) => isVisibleToViewer(b.createdBy));
     return list.length > 0 ? list : [{ ...EMPTY_BLUEPRINT_TEMPLATE, createdBy: currentUser }];
   }, [blueprints, isVisibleToViewer, currentUser]);
 
-  const activeBp = useMemo(
-    () => visibleBlueprints.find((b) => b.id === selectedBpId) ?? visibleBlueprints[0],
-    [visibleBlueprints, selectedBpId]
-  );
+  const activeBp = visibleBlueprints.find((b) => b.id === selectedBpId) ?? visibleBlueprints[0];
+  const activeBpFormat = activeBp.format;
 
   const patchBp = (partial: Partial<BlueprintStory>) => {
     if (!canEdit || !activeBp) return;
@@ -492,12 +496,12 @@ export function BlueprintWorkspace() {
     return cells;
   }, [previewMonth]);
 
-  const suggestedSlotDates = useMemo(() => {
+  const suggestedSlotDates = (() => {
     const set = new Set<string>();
     const activeStories = state.stories.filter((s) => !isStoryCompleted(s.id));
     // Shorts -> Mon(1), Wed(3), Fri(5); Long -> Sun(0), Tue(2), Thu(4), Sat(6) (never Mon/Wed/Fri)
-    const preferredDays = activeBp.format === "Short" ? [1, 3, 5] : [0, 2, 4, 6];
-    const limit = activeBp.format === "Short" ? 3 : 1;
+    const preferredDays = activeBpFormat === "Short" ? [1, 3, 5] : [0, 2, 4, 6];
+    const limit = activeBpFormat === "Short" ? 3 : 1;
 
     const getWeekKey = (d: Date) => {
       const start = new Date(d);
@@ -514,7 +518,7 @@ export function BlueprintWorkspace() {
 
       const wk = getWeekKey(dt);
       const sameInWeek = activeStories.filter((s) => {
-        if (s.format !== activeBp.format || !s.uploadDate) return false;
+        if (s.format !== activeBpFormat || !s.uploadDate) return false;
         const [sy, sm, sd] = s.uploadDate.split("-").map(Number);
         return getWeekKey(new Date(sy, sm - 1, sd)) === wk;
       });
@@ -525,7 +529,7 @@ export function BlueprintWorkspace() {
     }
     set.add(selectedDate);
     return set;
-  }, [previewCells, state.stories, isStoryCompleted, activeBp.format, selectedDate]);
+  })();
 
   const openMarkCompleteCalendar = () => {
     if (!activeBp.title.trim()) {
@@ -689,10 +693,7 @@ export function BlueprintWorkspace() {
   };
 
   if (!hydrated || !bpHydrated) {
-    const formatTheme = getFormatTheme(activeBp.format);
-  const isShortFormat = formatTheme.isShort;
-
-  return (
+    return (
       <div className="space-y-4 animate-pulse">
         <div className="h-10 w-64 rounded-xl bg-[var(--bg-card)]" />
         <div className="h-48 rounded-[20px] bg-[var(--bg-card)]" />
@@ -1755,10 +1756,7 @@ export function BlueprintWorkspace() {
                 (s) => !isStoryCompleted(s.id) && s.format === "Short"
               );
 
-              const formatTheme = getFormatTheme(activeBp.format);
-  const isShortFormat = formatTheme.isShort;
-
-  return (
+              return (
                 <button
                   key={cell.dateStr}
                   type="button"

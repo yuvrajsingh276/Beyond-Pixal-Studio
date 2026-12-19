@@ -4,8 +4,8 @@ import { cookies } from "next/headers";
 
 export function isSupabaseConfigured(): boolean {
   return Boolean(
-    process.env.NEXT_PUBLIC_SUPABASE_URL &&
-      process.env.SUPABASE_SERVICE_ROLE_KEY
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() &&
+      process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
   );
 }
 
@@ -15,7 +15,6 @@ export async function createSupabaseServerClient(): Promise<SupabaseClient | nul
   if (!url || !anonKey) return null;
 
   const cookieStore = await cookies();
-
   return createServerClient(url, anonKey, {
     cookies: {
       getAll() {
@@ -27,22 +26,20 @@ export async function createSupabaseServerClient(): Promise<SupabaseClient | nul
             cookieStore.set(name, value, options)
           );
         } catch {
-          // Called from a Server Component where setting cookies is not allowed.
+          // Server Components cannot mutate response cookies.
         }
       },
     },
   });
 }
 
+/** Service-role access is server-only. Never silently downgrade admin operations to anon. */
 export function createSupabaseAdminClient(): SupabaseClient | null {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!url || !serviceRoleKey) return null;
 
-  if (!url || !key) return null;
-
-  return createClient(url, key, {
+  return createClient(url, serviceRoleKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,

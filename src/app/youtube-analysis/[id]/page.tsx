@@ -92,7 +92,13 @@ export default function YouTubeVideoDetailPage() {
   const [snapshots, setSnapshots] = useState<SeoSnapshot[]>([]);
 
   useEffect(() => {
-    setSnapshots(loadSeoSnapshots(rawId));
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) setSnapshots(loadSeoSnapshots(rawId));
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [rawId]);
 
   useEffect(() => {
@@ -140,49 +146,57 @@ export default function YouTubeVideoDetailPage() {
     }
 
     if (!hydrated) return;
-    const st = state.stories.find((s) => s.id === entityId);
-    if (!st) {
-      setNotFound(true);
-      setLoaded(true);
-      return;
-    }
-
-    let bp: BlueprintStory | null = null;
-    if (typeof window !== "undefined") {
-      try {
-        const raw = window.localStorage.getItem("bps_blueprints_v1");
-        if (raw) {
-          const list = JSON.parse(raw) as BlueprintStory[];
-          bp =
-            list.find(
-              (b) =>
-                b.code === st.code ||
-                b.title.trim().toLowerCase() === st.title.trim().toLowerCase()
-            ) ?? null;
-        }
-      } catch {
-        // ignore
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      const st = state.stories.find((s) => s.id === entityId);
+      if (!st) {
+        setNotFound(true);
+        setLoaded(true);
+        return;
       }
-    }
-
-    setStoryCode(st.code);
-    setFormat(st.format);
-    setTitle(bp?.publishing.videoTitle || st.title);
-    setDescription(
-      bp?.publishing.description || st.logline || st.fullScript?.slice(0, 500) || ""
-    );
-    setThumbnail(bp?.publishing.thumbnailDataUrl || "");
-    const rawTags = bp?.publishing.tags || "";
-    setTags(
-      rawTags
-        ? rawTags
-            .split(",")
-            .map((t) => t.trim())
-            .filter(Boolean)
-        : [st.pillar.toLowerCase(), "beyond pixels studio", "3d animation", "hinglish"]
-    );
-    setLoaded(true);
-  }, [isYtSource, entityId, hydrated, state.stories]);
+  
+      let bp: BlueprintStory | null = null;
+      if (typeof window !== "undefined") {
+        try {
+          const raw = window.localStorage.getItem("bps_blueprints_v1");
+          if (raw) {
+            const list = JSON.parse(raw) as BlueprintStory[];
+            bp =
+              list.find(
+                (b) =>
+                  b.code === st.code ||
+                  b.title.trim().toLowerCase() === st.title.trim().toLowerCase()
+              ) ?? null;
+          }
+        } catch {
+          // ignore
+        }
+      }
+  
+      setStoryCode(st.code);
+      setFormat(st.format);
+      setTitle(bp?.publishing.videoTitle || st.title);
+      setDescription(
+        bp?.publishing.description || st.logline || st.fullScript?.slice(0, 500) || ""
+      );
+      setThumbnail(bp?.publishing.thumbnailDataUrl || "");
+      const rawTags = bp?.publishing.tags || "";
+      setTags(
+        rawTags
+          ? rawTags
+              .split(",")
+              .map((t) => t.trim())
+              .filter(Boolean)
+          : [st.pillar.toLowerCase(), "beyond pixels studio", "3d animation", "hinglish"]
+      );
+      setLoaded(true);
+  
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isYtSource, entityId, hydrated, state.stories, channelOwner]);
 
   const seoScore = useMemo(
     () => scoreYouTubeSeo({ title, description, tags, format }),

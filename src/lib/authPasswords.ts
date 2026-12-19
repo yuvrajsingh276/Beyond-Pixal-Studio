@@ -8,15 +8,14 @@ export function isValidStudioUser(name: string): name is StudioUsername {
   return (STUDIO_USERS as readonly string[]).includes(name);
 }
 
-export function getDefaultPassword(username: StudioUsername): string {
-  switch (username) {
-    case "Yuvraj":
-      return process.env.YUVRAJ_PASSWORD || "27/06/1990";
-    case "Shuvashish":
-      return process.env.SHUVASHISH_PASSWORD || "12345678";
-    case "Advit":
-      return process.env.ADVIT_PASSWORD || "1234567890";
-  }
+function getConfiguredDefaultPassword(username: StudioUsername): string | null {
+  const key = {
+    Yuvraj: "YUVRAJ_PASSWORD",
+    Shuvashish: "SHUVASHISH_PASSWORD",
+    Advit: "ADVIT_PASSWORD",
+  }[username];
+  const password = process.env[key] || "";
+  return password.length >= 10 && password.length <= 256 ? password : null;
 }
 
 export function hashPassword(password: string): string {
@@ -29,75 +28,81 @@ export function verifyPasswordHash(password: string, stored: string): boolean {
   const parts = stored.split("$");
   if (parts.length !== 3 || parts[0] !== "scrypt") return false;
   const [, salt, expectedHex] = parts;
-  if (!salt || !expectedHex) return false;
-  const derived = scryptSync(password, salt, 64);
-  const expected = Buffer.from(expectedHex, "hex");
-  if (derived.length !== expected.length) return false;
-  return timingSafeEqual(derived, expected);
+  if (!salt || !expectedHex || !/^[a-f0-9]{128}$/i.test(expectedHex)) return false;
+  try {
+    const derived = scryptSync(password, salt, 64);
+    const expected = Buffer.from(expectedHex, "hex");
+    return derived.length === expected.length && timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
 }
 
-// Fallback in-memory override only used if Supabase is not configured
+// Local-only overrides are never used when Supabase is configured.
 const memoryOverrides = new Map<StudioUsername, string>();
 
-export async function verifyUserPassword(
-  username: StudioUsername,
-  password: string
-): Promise<boolean> {
+export async function verifyUserPassword(username: StudioUsername, password: string): Promise<boolean> {
   if (isSupabaseConfigured()) {
     const supabase = createSupabaseAdminClient();
-    if (supabase) {
-      const { data, error } = await supabase
-        .from("studio_users")
-        .select("password_hash")
-        .eq("username", username)
-        .maybeSingle();
-
-      if (!error && data?.password_hash) {
-        return verifyPasswordHash(password, data.password_hash);
-      }
-    }
+    if (!supabase) return false;
+    const { data, error } = await supabase
+      .from("studio_users")
+      .select("password_hash")
+      .eq("username", username)
+      .maybeSingle();
+    if (error) return false;
+    if (data?.password_hash) return verifyPasswordHash(password, data.password_hash);
+    const bootstrapPassword = getConfiguredDefaultPassword(username);
+    if (!bootstrapPassword) return false;
+    const supplied = Buffer.from(password, "utf8");
+    const expected = Buffer.from(bootstrapPassword, "utf8");
+    if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return false;
+    const { data: updated, error: updateError } = await supabase
+      .from("studio_users")
+      .update({ password_hash: hashPassword(bootstrapPassword) })
+      .eq("username", username)
+      .is("password_hash", null)
+      .select("username")
+      .maybeSingle();
+    return !updateError && Boolean(updated);
   }
 
-  const memHash = memoryOverrides.get(username);
-  if (memHash) {
-    return verifyPasswordHash(password, memHash);
-  }
-
-  const expectedDefault = getDefaultPassword(username);
+  const override = memoryOverrides.get(username);
+  if (override) return verifyPasswordHash(password, override);
+  const configuredPassword = getConfiguredDefaultPassword(username);
+  if (!configuredPassword) return false;
   const a = Buffer.from(password, "utf8");
-  const b = Buffer.from(expectedDefault, "utf8");
+  const b = Buffer.from(configuredPassword, "utf8");
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export async function setUserPassword(
-  username: StudioUsername,
-  newPassword: string
-): Promise<{ ok: boolean; error?: string }> {
+export async function setUserPassword(username: StudioUsername, newPassword: string): Promise<{ ok: boolean; error?: string }> {
+  if (newPassword.length < 10 || newPassword.length > 256) {
+    return { ok: false, error: "Password must be between 10 and 256 characters." };
+  }
   const hashed = hashPassword(newPassword);
-
   if (isSupabaseConfigured()) {
     const supabase = createSupabaseAdminClient();
-    if (supabase) {
-      const { error } = await supabase
-        .from("studio_users")
-        .update({ password_hash: hashed })
-        .eq("username", username);
-
-      if (error) {
-        return { ok: false, error: error.message };
-      }
-      memoryOverrides.set(username, hashed);
-      return { ok: true };
+    if (!supabase) return { ok: false, error: "Supabase service role is not configured." };
+    const { data, error } = await supabase
+      .from("studio_users")
+      .update({ password_hash: hashed })
+      .eq("username", username)
+      .select("username")
+      .maybeSingle();
+    if (error) {
+      console.error("Studio password update failed:", error.message);
+      return { ok: false, error: "Supabase could not update the password." };
     }
+    if (!data) return { ok: false, error: "Studio user was not found; password was not changed." };
+    return { ok: true };
   }
-
   memoryOverrides.set(username, hashed);
   return { ok: true };
 }
 
-export async function resetUserPasswordToDefault(
-  username: StudioUsername
-): Promise<{ ok: boolean; error?: string }> {
-  const defaultPass = getDefaultPassword(username);
+export async function resetUserPasswordToDefault(username: StudioUsername): Promise<{ ok: boolean; error?: string }> {
+  const defaultPass = getConfiguredDefaultPassword(username);
+  if (!defaultPass) return { ok: false, error: `Set the ${username.toUpperCase()}_PASSWORD environment variable before resetting this password.` };
   return setUserPassword(username, defaultPass);
 }

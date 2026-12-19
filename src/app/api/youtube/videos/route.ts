@@ -3,6 +3,7 @@ import {
   extractYouTubeVideoId,
   getValidYouTubeAccessToken,
   resolveChannelAccess,
+  isValidChannelOwner,
 } from "@/lib/youtubeApi";
 
 export interface YouTubeVideoItem {
@@ -26,6 +27,7 @@ function mapVideoItem(
     id: string;
     snippet?: {
       title?: string;
+      channelId?: string;
       description?: string;
       tags?: string[];
       publishedAt?: string;
@@ -69,7 +71,12 @@ function mapVideoItem(
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  const access = await resolveChannelAccess(url.searchParams.get("owner"));
+  const requestedOwner = url.searchParams.get("owner");
+  if (requestedOwner !== null && !isValidChannelOwner(requestedOwner)) {
+    return NextResponse.json({ ok: false, error: "Invalid YouTube channel owner." }, { status: 400 });
+  }
+
+  const access = await resolveChannelAccess(requestedOwner);
   if (!access.allowed) {
     return NextResponse.json(
       { ok: false, error: "Forbidden: you can only view your own YouTube channel." },
@@ -91,26 +98,31 @@ export async function GET(req: Request) {
   try {
     let ids: string[] = [];
 
+    const chRes = await fetch(
+      "https://www.googleapis.com/youtube/v3/channels?part=id,contentDetails&mine=true",
+      { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" }
+    );
+    if (!chRes.ok) {
+      return NextResponse.json(
+        { ok: false, error: "Failed to fetch channel uploads." },
+        { status: 502 }
+      );
+    }
+    const chData = (await chRes.json()) as {
+      items?: Array<{
+        id?: string;
+        contentDetails?: { relatedPlaylists?: { uploads?: string } };
+      }>;
+    };
+    const channelId = chData.items?.[0]?.id;
+    if (!channelId) {
+      return NextResponse.json({ ok: false, error: "No connected YouTube channel was found." }, { status: 404 });
+    }
+
     if (specificId) {
       ids = [specificId];
     } else {
-      const chRes = await fetch(
-        "https://www.googleapis.com/youtube/v3/channels?part=contentDetails&mine=true",
-        { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" }
-      );
-      if (!chRes.ok) {
-        return NextResponse.json(
-          { ok: false, error: "Failed to fetch channel uploads." },
-          { status: 500 }
-        );
-      }
-      const chData = (await chRes.json()) as {
-        items?: Array<{
-          contentDetails?: { relatedPlaylists?: { uploads?: string } };
-        }>;
-      };
-      const uploadsId =
-        chData.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
+      const uploadsId = chData.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
       if (!uploadsId) {
         return NextResponse.json({ ok: true, owner: access.owner, videos: [] });
       }
@@ -124,7 +136,7 @@ export async function GET(req: Request) {
       if (!plRes.ok) {
         return NextResponse.json(
           { ok: false, error: "Failed to load uploaded videos." },
-          { status: 500 }
+          { status: 502 }
         );
       }
       const plData = (await plRes.json()) as {
@@ -156,10 +168,14 @@ export async function GET(req: Request) {
     const vData = (await vRes.json()) as {
       items?: Parameters<typeof mapVideoItem>[0][];
     };
+    const ownedVideos = (vData.items ?? []).filter((video) => video.snippet?.channelId === channelId);
+    if (specificId && ownedVideos.length === 0) {
+      return NextResponse.json({ ok: false, error: "Video not found on the connected channel." }, { status: 404 });
+    }
     return NextResponse.json({
       ok: true,
       owner: access.owner,
-      videos: (vData.items ?? []).map((v) => mapVideoItem(v, access.owner)),
+      videos: ownedVideos.map((v) => mapVideoItem(v, access.owner)),
     });
   } catch {
     return NextResponse.json(

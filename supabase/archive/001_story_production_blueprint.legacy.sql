@@ -1,3 +1,13 @@
+-- ARCHIVED LEGACY SCHEMA — DO NOT APPLY.
+--
+-- This draft creates a second, incompatible public.stories definition
+-- (UUID id/workspace_id/video_format) that conflicts with the active studio
+-- schema in supabase/migrations/20261218163403_initial_schema.sql
+-- (text id/created_by/format). It is retained for historical reference only.
+--
+-- The active application currently uses stories and story_blueprints with
+-- JSONB payloads; this legacy 13-table design is not wired to the application.
+--
 -- Beyond Pixels Studio — Story Production Blueprint Migration (Phase 6 Ready)
 -- 13 Relational Tables with Foreign Keys, Indexes, Timestamps & RLS Policies
 

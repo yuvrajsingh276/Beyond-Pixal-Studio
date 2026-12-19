@@ -15,12 +15,12 @@ const FIXED_USERS = [
 
 interface AuthContextValue {
   user: string | null;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue>({
   user: null,
-  logout: () => {},
+  logout: async () => {},
 });
 
 export function useAuth() {
@@ -39,17 +39,28 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    queueMicrotask(() => {
-      if (cancelled) return;
+    const restoreSession = async () => {
       try {
-        const saved = window.localStorage.getItem(AUTH_KEY);
-        if (saved) setUser(saved);
+        const res = await fetch("/api/auth/session", { cache: "no-store" });
+        if (!res.ok) {
+          window.localStorage.removeItem(AUTH_KEY);
+          return;
+        }
+        const data = await res.json();
+        if (!cancelled && data?.authenticated && typeof data.username === "string") {
+          window.localStorage.setItem(AUTH_KEY, data.username);
+          setUser(data.username);
+        } else {
+          window.localStorage.removeItem(AUTH_KEY);
+        }
       } catch {
-        // ignore storage errors
+        // Fail closed: localStorage alone must never authenticate a user.
+        window.localStorage.removeItem(AUTH_KEY);
       } finally {
-        setReady(true);
+        if (!cancelled) setReady(true);
       }
-    });
+    };
+    void restoreSession();
     return () => {
       cancelled = true;
     };
@@ -80,10 +91,18 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const logout = () => {
-    window.localStorage.removeItem(AUTH_KEY);
-    fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
-    setUser(null);
+  const logout = async () => {
+    try {
+      const res = await fetch("/api/auth/logout", {
+        method: "POST",
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      window.localStorage.removeItem(AUTH_KEY);
+      setUser(null);
+    } catch {
+      // Keep the authenticated UI in place if the server could not clear the HttpOnly cookie.
+    }
   };
 
   if (!ready) {

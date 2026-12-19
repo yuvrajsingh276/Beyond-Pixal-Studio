@@ -125,8 +125,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       .then((r) => r.json())
       .then(async (status: { connected?: boolean }) => {
         if (cancelled || !status?.connected) return;
-        setSupabaseConnected(true);
-        const syncRes = await fetch("/api/studio/sync");
+        const syncRes = await fetch("/api/studio/sync", { cache: "no-store" });
         if (!syncRes.ok || cancelled) return;
         const syncData = (await syncRes.json()) as {
           configured?: boolean;
@@ -137,6 +136,9 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
             ...prev,
             stories: syncData.stories as Story[],
           }));
+          // Enable cloud writes only after the first cloud read completes. This prevents
+          // stale localStorage from overwriting the server copy during initial hydration.
+          setSupabaseConnected(true);
         }
       })
       .catch(() => {
@@ -155,13 +157,17 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       fetch("/api/studio/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ stories: state.stories }),
+        body: JSON.stringify({
+          stories: isAdmin
+            ? state.stories
+            : state.stories.filter((story) => (story.createdBy || "Yuvraj") === currentUser),
+        }),
       }).catch(() => {
         // Non-fatal: localStorage remains up to date
       });
     }, 500);
     return () => clearTimeout(timer);
-  }, [state.stories, hydrated, supabaseConnected, user]);
+  }, [state.stories, hydrated, supabaseConnected, user, isAdmin, currentUser]);
 
   const updateState = useCallback(
     (
@@ -420,7 +426,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
 
       return { storyId, date: targetDate };
     },
-    [currentUser, state.stories.length, state.strategy.targetAudience, state.strategy.voiceStyle, suggestNextSlotDate, updateState]
+    [currentUser, isAdmin, state.stories.length, state.strategy.targetAudience, state.strategy.voiceStyle, suggestNextSlotDate, updateState]
   );
 
   const addIdeaWithCalendar = useCallback(
@@ -444,6 +450,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         uploadDate: input.uploadDate,
         shortsPlanned: input.shortsPlanned,
         isCompleted: false,
+        createdBy: currentUser,
         researchSourceIds: [],
         fullScript: "",
         scenes: [
@@ -478,6 +485,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         pillar: input.pillar,
         status: "Planned" as const,
         relatedId: storyId,
+        createdBy: currentUser,
       };
 
       const uploadEvent = {
@@ -489,6 +497,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         pillar: input.pillar,
         status: "Planned" as const,
         relatedId: storyId,
+        createdBy: currentUser,
       };
 
       const newProject = {
@@ -534,7 +543,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
 
       return storyId;
     },
-    [state.stories.length, state.strategy.targetAudience, state.strategy.voiceStyle, state.settings.ownerName, updateState]
+    [state.stories.length, state.strategy.targetAudience, state.strategy.voiceStyle, state.settings.ownerName, currentUser, updateState]
   );
 
   const setEpisodeCompleted = useCallback(

@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { getStudioSessionUser } from "@/lib/studioSession";
 
 export type ChannelOwner = "Shuvashish" | "Advit";
 
@@ -17,10 +18,8 @@ export function getYouTubeCookieName(owner: ChannelOwner): string {
 }
 
 export async function getSessionStudioUser(): Promise<string | null> {
-  const store = await cookies();
-  const u = store.get("bps_user")?.value?.trim() ?? "";
-  if (u === "Yuvraj" || u === "Shuvashish" || u === "Advit") return u;
-  return null;
+  // YouTube routes must use the same signed, expiring session as the rest of the studio.
+  return getStudioSessionUser();
 }
 
 export async function resolveChannelAccess(
@@ -59,16 +58,26 @@ export async function resolveChannelAccess(
   return { allowed: true, sessionUser, isAdmin: false, owner: ownChannel };
 }
 
-export function isYouTubeOAuthConfigured(): boolean {
+export function areYouTubeClientCredentialsConfigured(): boolean {
   return Boolean(
     process.env.YOUTUBE_CLIENT_ID?.trim() &&
       process.env.YOUTUBE_CLIENT_SECRET?.trim()
   );
 }
 
+export function isYouTubeOAuthConfigured(): boolean {
+  const hasProductionRedirect = process.env.NODE_ENV !== "production" ||
+    Boolean(process.env.YOUTUBE_REDIRECT_URI?.trim());
+  return areYouTubeClientCredentialsConfigured() && hasProductionRedirect;
+}
+
 export function getYouTubeRedirectUri(reqUrl?: string): string {
   if (process.env.YOUTUBE_REDIRECT_URI?.trim()) {
     return process.env.YOUTUBE_REDIRECT_URI.trim();
+  }
+  if (process.env.NODE_ENV === "production") {
+    // Never derive the production OAuth callback from an untrusted request Host header.
+    return "";
   }
   if (reqUrl) {
     try {
@@ -99,8 +108,9 @@ export async function getValidYouTubeAccessToken(owner: ChannelOwner): Promise<{
       return { accessToken: parsed.access_token };
     }
 
-    if (!parsed.refresh_token || !isYouTubeOAuthConfigured()) {
-      return { accessToken: parsed.access_token || null };
+    // Never send an expired bearer token back to the YouTube API.
+    if (!parsed.refresh_token || !areYouTubeClientCredentialsConfigured()) {
+      return { accessToken: null };
     }
 
     const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
@@ -112,6 +122,8 @@ export async function getValidYouTubeAccessToken(owner: ChannelOwner): Promise<{
         refresh_token: parsed.refresh_token,
         grant_type: "refresh_token",
       }),
+      signal: AbortSignal.timeout(15000),
+      cache: "no-store",
     });
 
     if (!tokenRes.ok) {
@@ -119,9 +131,10 @@ export async function getValidYouTubeAccessToken(owner: ChannelOwner): Promise<{
     }
 
     const refreshed = (await tokenRes.json()) as {
-      access_token: string;
+      access_token?: string;
       expires_in?: number;
     };
+    if (!refreshed.access_token) return { accessToken: null };
 
     const nextCookie: YouTubeTokenCookie = {
       access_token: refreshed.access_token,
