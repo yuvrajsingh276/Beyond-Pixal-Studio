@@ -10,6 +10,9 @@ import { StudioProvider } from "@/context/StudioContext";
 import { AuthGate } from "@/components/AuthGate";
 import { AppShell } from "@/components/AppShell";
 
+// AuthGate renders a client-side gate before {children}, so skip instant-navigation validation.
+export const instant = false;
+
 const plusJakarta = Plus_Jakarta_Sans({
   variable: "--font-jakarta",
   subsets: ["latin"],
