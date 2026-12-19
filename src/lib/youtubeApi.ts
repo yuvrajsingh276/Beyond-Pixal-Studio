@@ -59,15 +59,22 @@ export async function resolveChannelAccess(
 }
 
 export function isYouTubeOAuthConfigured(): boolean {
-  return Boolean(
+  const hasCredentials = Boolean(
     process.env.YOUTUBE_CLIENT_ID?.trim() &&
       process.env.YOUTUBE_CLIENT_SECRET?.trim()
   );
+  const hasProductionRedirect = process.env.NODE_ENV !== "production" ||
+    Boolean(process.env.YOUTUBE_REDIRECT_URI?.trim());
+  return hasCredentials && hasProductionRedirect;
 }
 
 export function getYouTubeRedirectUri(reqUrl?: string): string {
   if (process.env.YOUTUBE_REDIRECT_URI?.trim()) {
     return process.env.YOUTUBE_REDIRECT_URI.trim();
+  }
+  if (process.env.NODE_ENV === "production") {
+    // Never derive the production OAuth callback from an untrusted request Host header.
+    return "";
   }
   if (reqUrl) {
     try {
