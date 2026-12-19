@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getStudioSessionUser } from "@/lib/studioSession";
+import { getStudioSessionUser, isStudioUsername } from "@/lib/studioSession";
 import {
   createSupabaseAdminClient,
   isSupabaseConfigured,
@@ -75,7 +75,7 @@ export async function POST(req: Request) {
         (record.code === undefined || (typeof record.code === "string" && record.code.length <= 100)) &&
         (record.title === undefined || (typeof record.title === "string" && record.title.length <= 500)) &&
         (record.format === undefined || record.format === "Short" || record.format === "Long-form") &&
-        (record.createdBy === undefined || typeof record.createdBy === "string");
+        (record.createdBy === undefined || (typeof record.createdBy === "string" && isStudioUsername(record.createdBy)));
     };
     if (body.stories?.some((item) => !validRecord(item)) || body.blueprints?.some((item) => !validRecord(item))) {
       return NextResponse.json({ ok: false, error: "Sync records contain invalid fields." }, { status: 400 });
