@@ -124,18 +124,25 @@ export default function YouTubeAnalysisPage() {
   const [editingLabelDraft, setEditingLabelDraft] = useState("");
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(CHANNEL_LABELS_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<Record<"Shuvashish" | "Advit", string>>;
-        setChannelLabels((prev) => ({
-          Shuvashish: parsed.Shuvashish?.trim() || prev.Shuvashish,
-          Advit: parsed.Advit?.trim() || prev.Advit,
-        }));
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        const raw = window.localStorage.getItem(CHANNEL_LABELS_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Partial<Record<"Shuvashish" | "Advit", string>>;
+          setChannelLabels((prev) => ({
+            Shuvashish: parsed.Shuvashish?.trim() || prev.Shuvashish,
+            Advit: parsed.Advit?.trim() || prev.Advit,
+          }));
+        }
+      } catch {
+        // ignore storage errors
       }
-    } catch {
-      // ignore storage errors
-    }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const saveChannelLabel = (owner: "Shuvashish" | "Advit") => {
@@ -218,30 +225,37 @@ export default function YouTubeAnalysisPage() {
 
   useEffect(() => {
     if (!hydrated) return;
-    loadYouTubeStatus(activeChannelOwner);
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get("yt_connected") === "1") {
-        const ownerParam = params.get("owner");
-        if (isAdmin && (ownerParam === "Shuvashish" || ownerParam === "Advit")) {
-          setSelectedChannel(ownerParam);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      void loadYouTubeStatus(activeChannelOwner);
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("yt_connected") === "1") {
+          const ownerParam = params.get("owner");
+          if (isAdmin && (ownerParam === "Shuvashish" || ownerParam === "Advit")) {
+            setSelectedChannel(ownerParam);
+          }
+          setFeedback({
+            ok: true,
+            msg: `${ownerParam || activeChannelOwner}'s YouTube channel connected!`,
+          });
+        } else if (params.get("yt_error") === "not_configured") {
+          setFeedback({
+            ok: false,
+            msg: "Add YOUTUBE_CLIENT_ID & YOUTUBE_CLIENT_SECRET in .env.local to connect YouTube channels.",
+          });
+        } else if (params.get("yt_error") === "forbidden") {
+          setFeedback({
+            ok: false,
+            msg: "You can only connect and manage your own YouTube channel.",
+          });
         }
-        setFeedback({
-          ok: true,
-          msg: `${ownerParam || activeChannelOwner}'s YouTube channel connected!`,
-        });
-      } else if (params.get("yt_error") === "not_configured") {
-        setFeedback({
-          ok: false,
-          msg: "Add YOUTUBE_CLIENT_ID & YOUTUBE_CLIENT_SECRET in .env.local to connect YouTube channels.",
-        });
-      } else if (params.get("yt_error") === "forbidden") {
-        setFeedback({
-          ok: false,
-          msg: "You can only connect and manage your own YouTube channel.",
-        });
       }
-    }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [hydrated, activeChannelOwner, isAdmin]);
 
   // Build unified cards (live YouTube uploads when connected; Studio Queue fallback otherwise)
