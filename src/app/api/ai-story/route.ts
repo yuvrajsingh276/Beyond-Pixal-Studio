@@ -277,29 +277,28 @@ export async function POST(req: Request) {
         : "Long-form";
 
     if (!prompt) {
-      return NextResponse.json({ error: "Please enter a story prompt." }, { status: 400 });
+      return NextResponse.json({ ok: false, error: "Please enter a story prompt." }, { status: 400 });
     }
 
     const apiKey = process.env.GEMINI_API_KEY?.trim();
-    if (apiKey) {
-      try {
-        const generated = await generateWithGemini(apiKey, prompt, format);
-        return NextResponse.json({ ok: true, source: "gemini", story: generated });
-      } catch (geminiErr) {
-        console.error("Gemini generation failed, falling back to local:", geminiErr);
-        const fallback = buildLocalStructuredStory(prompt, format);
-        return NextResponse.json({
-          ok: true,
-          source: "local",
-          warning: geminiErr instanceof Error ? geminiErr.message : "Gemini fallback",
-          story: fallback,
-        });
-      }
+    if (!apiKey) {
+      return NextResponse.json(
+        { ok: false, source: "none", error: "Gemini is not configured. Add GEMINI_API_KEY to the server environment." },
+        { status: 503 }
+      );
     }
 
-    const generated = buildLocalStructuredStory(prompt, format);
-    return NextResponse.json({ ok: true, source: "local", story: generated });
-  } catch {
-    return NextResponse.json({ error: "Failed to generate story." }, { status: 500 });
+    const generated = await generateWithGemini(apiKey, prompt, format);
+    return NextResponse.json({ ok: true, source: "gemini", story: generated });
+  } catch (error) {
+    console.error("Gemini story generation failed:", error);
+    return NextResponse.json(
+      {
+        ok: false,
+        source: "gemini",
+        error: error instanceof Error ? error.message : "Gemini story generation failed.",
+      },
+      { status: 502 }
+    );
   }
 }
