@@ -426,7 +426,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
 
       return { storyId, date: targetDate };
     },
-    [currentUser, state.stories.length, state.strategy.targetAudience, state.strategy.voiceStyle, suggestNextSlotDate, updateState]
+    [currentUser, isAdmin, state.stories.length, state.strategy.targetAudience, state.strategy.voiceStyle, suggestNextSlotDate, updateState]
   );
 
   const addIdeaWithCalendar = useCallback(
