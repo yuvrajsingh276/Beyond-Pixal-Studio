@@ -98,8 +98,9 @@ export async function getValidYouTubeAccessToken(owner: ChannelOwner): Promise<{
       return { accessToken: parsed.access_token };
     }
 
+    // Never send an expired bearer token back to the YouTube API.
     if (!parsed.refresh_token || !isYouTubeOAuthConfigured()) {
-      return { accessToken: parsed.access_token || null };
+      return { accessToken: null };
     }
 
     const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
