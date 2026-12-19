@@ -71,7 +71,12 @@ function mapVideoItem(
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  const access = await resolveChannelAccess(url.searchParams.get("owner"));
+  const requestedOwner = url.searchParams.get("owner");
+  if (requestedOwner !== null && !isValidChannelOwner(requestedOwner)) {
+    return NextResponse.json({ ok: false, error: "Invalid YouTube channel owner." }, { status: 400 });
+  }
+
+  const access = await resolveChannelAccess(requestedOwner);
   if (!access.allowed) {
     return NextResponse.json(
       { ok: false, error: "Forbidden: you can only view your own YouTube channel." },
@@ -85,11 +90,6 @@ export async function GET(req: Request) {
       { ok: false, error: `${access.owner}'s YouTube channel is not connected.` },
       { status: 401 }
     );
-  }
-
-  const requestedOwner = url.searchParams.get("owner");
-  if (requestedOwner !== null && !isValidChannelOwner(requestedOwner)) {
-    return NextResponse.json({ ok: false, error: "Invalid YouTube channel owner." }, { status: 400 });
   }
 
   const rawQuery = url.searchParams.get("video") || "";
