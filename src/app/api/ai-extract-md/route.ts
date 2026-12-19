@@ -129,6 +129,9 @@ Rules:
       .trim();
 
     const parsed = JSON.parse(cleaned) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Gemini returned invalid story JSON.");
+    }
     return NextResponse.json({
       ok: true,
       source: "gemini",
@@ -140,6 +143,6 @@ Rules:
       source: "gemini",
       error: err instanceof Error ? err.message : "Gemini extraction failed.",
       story: null,
-    });
+    }, { status: 502 });
   }
 }
