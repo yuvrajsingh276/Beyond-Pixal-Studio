@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
+import { getStudioSessionUser } from "@/lib/studioSession";
 import {
   createSupabaseAdminClient,
   isSupabaseConfigured,
 } from "@/lib/supabase/server";
 
 export async function GET() {
+  if (!(await getStudioSessionUser())) return NextResponse.json({ configured: false, connected: false, error: "Unauthorized" }, { status: 401 });
   if (!isSupabaseConfigured()) {
     return NextResponse.json({
       configured: false,
