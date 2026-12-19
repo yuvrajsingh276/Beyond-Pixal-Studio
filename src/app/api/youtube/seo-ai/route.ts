@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getStudioSessionUser } from "@/lib/studioSession";
+import { readJsonBody } from "@/lib/requestValidation";
 
 interface SeoAiRequest {
   title?: string;
@@ -43,7 +44,11 @@ export async function POST(req: Request) {
   }
 
   try {
-    const body = (await req.json()) as SeoAiRequest;
+    const parsedBody = await readJsonBody<SeoAiRequest>(req, 16 * 1024);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ ok: false, error: "Invalid SEO request." }, { status: parsedBody.status });
+    }
+    const body = parsedBody.data;
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ ok: false, error: "Invalid request body." }, { status: 400 });
     }
