@@ -117,7 +117,7 @@ Rules:
               maxOutputTokens: 8192,
             },
           }),
-          signal: AbortSignal.timeout(45000),
+          signal: AbortSignal.timeout(15000),
           cache: "no-store",
         });
 
