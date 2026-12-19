@@ -21,6 +21,7 @@ export async function POST(req: Request) {
   const res = NextResponse.json({ ok: true, owner: access.owner });
   res.cookies.set(getYouTubeCookieName(access.owner), "", {
     httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
     maxAge: 0,
