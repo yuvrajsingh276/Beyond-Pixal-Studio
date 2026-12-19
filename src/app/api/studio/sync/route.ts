@@ -4,6 +4,7 @@ import {
   createSupabaseAdminClient,
   isSupabaseConfigured,
 } from "@/lib/supabase/server";
+import { readJsonBody } from "@/lib/requestValidation";
 
 export async function GET() {
   const user = await getStudioSessionUser();
@@ -46,16 +47,38 @@ export async function POST(req: Request) {
   if (!supabase) return NextResponse.json({ ok: false, configured: false, error: "Supabase server client unavailable." }, { status: 503 });
 
   try {
-    const body = (await req.json()) as {
+    const parsedBody = await readJsonBody<{
       stories?: Array<{ id: string; code: string; title: string; format: string; uploadDate?: string; createdBy?: string; completed?: boolean }>;
       blueprints?: Array<{ id: string; code: string; title: string; format: string; createdBy?: string }>;
-    };
+    }>(req, 2 * 1024 * 1024);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ ok: false, error: parsedBody.status === 413 ? "Sync payload is too large." : "Invalid sync request." }, { status: parsedBody.status });
+    }
+    const body = parsedBody.data;
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ ok: false, error: "Invalid sync payload." }, { status: 400 });
+    }
     const isAdmin = user === "Yuvraj";
     if (body.stories !== undefined && !Array.isArray(body.stories)) {
       return NextResponse.json({ ok: false, error: "Invalid stories payload." }, { status: 400 });
     }
     if (body.blueprints !== undefined && !Array.isArray(body.blueprints)) {
       return NextResponse.json({ ok: false, error: "Invalid blueprints payload." }, { status: 400 });
+    }
+    if ((body.stories?.length ?? 0) > 250 || (body.blueprints?.length ?? 0) > 250) {
+      return NextResponse.json({ ok: false, error: "A sync request can contain at most 250 records per collection." }, { status: 400 });
+    }
+    const validRecord = (item: unknown): item is { id: string; code?: string; title?: string; format?: string; createdBy?: string } => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+      const record = item as Record<string, unknown>;
+      return typeof record.id === "string" && record.id.length > 0 && record.id.length <= 128 &&
+        (record.code === undefined || (typeof record.code === "string" && record.code.length <= 100)) &&
+        (record.title === undefined || (typeof record.title === "string" && record.title.length <= 500)) &&
+        (record.format === undefined || record.format === "Short" || record.format === "Long-form") &&
+        (record.createdBy === undefined || typeof record.createdBy === "string");
+    };
+    if (body.stories?.some((item) => !validRecord(item)) || body.blueprints?.some((item) => !validRecord(item))) {
+      return NextResponse.json({ ok: false, error: "Sync records contain invalid fields." }, { status: 400 });
     }
 
     // Prevent an upsert from taking ownership of another user's existing row.
@@ -140,7 +163,19 @@ export async function DELETE(req: Request) {
   if (!supabase) return NextResponse.json({ ok: false, configured: false, error: "Supabase server client unavailable." }, { status: 503 });
 
   try {
-    const body = (await req.json()) as { storyId?: string; blueprintId?: string };
+    const parsedBody = await readJsonBody<{ storyId?: string; blueprintId?: string }>(req, 4 * 1024);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ ok: false, error: "Invalid delete request." }, { status: parsedBody.status });
+    }
+    const body = parsedBody.data;
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        (body.storyId !== undefined && typeof body.storyId !== "string") ||
+        (body.blueprintId !== undefined && typeof body.blueprintId !== "string") ||
+        (!body.storyId && !body.blueprintId) ||
+        (body.storyId && body.storyId.length > 128) ||
+        (body.blueprintId && body.blueprintId.length > 128)) {
+      return NextResponse.json({ ok: false, error: "Invalid delete request." }, { status: 400 });
+    }
     const isAdmin = user === "Yuvraj";
     if (body.storyId) {
       let query = supabase.from("stories").delete().eq("id", body.storyId);
