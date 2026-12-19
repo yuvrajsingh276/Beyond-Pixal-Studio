@@ -549,31 +549,31 @@ export default function YouTubeAnalysisPage() {
 
       {/* 1. TOP HERO: Complete Channel Score & Stats */}
       <Card className="p-5 space-y-4">
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div className="flex items-center gap-4">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-4 min-w-0">
             <div
-              className={`flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-3xl border-2 font-mono ${getScoreBadgeClasses(
+              className={`flex h-20 w-24 shrink-0 flex-col items-center justify-center rounded-2xl border-2 px-2 text-center font-mono ${getScoreBadgeClasses(
                 stats.avgScore
               )}`}
             >
-              <span className="text-2xl font-extrabold leading-none">
+              <span className="text-3xl font-extrabold leading-none tabular-nums">
                 <CountUp to={stats.avgScore} />
               </span>
-              <span className="text-[10px] font-bold uppercase tracking-wider mt-1">
+              <span className="mt-1.5 text-[9px] font-bold uppercase leading-tight tracking-wider">
                 Channel Score
               </span>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-heading text-lg font-extrabold text-[var(--text-primary)]">
+                <span className="font-heading text-lg font-extrabold text-[var(--text-primary)] truncate">
                   {ytConnected && channel ? channel.title : "Beyond Pixels Studio"}
                 </span>
                 <Badge variant={ytConnected ? "green" : ytConfigured ? "blue" : "amber"}>
                   {ytConnected ? "YouTube Connected" : ytConfigured ? "OAuth Ready" : "Studio Queue Mode"}
                 </Badge>
               </div>
-              <p className="mt-1 text-xs text-[var(--text-muted)]">
+              <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
                 {ytConnected && channel
                   ? `${channel.handle ? `${channel.handle} · ` : ""}${Number(
                       channel.subscribers
@@ -583,36 +583,36 @@ export default function YouTubeAnalysisPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-elevated)] px-3.5 py-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
+            <div className="flex flex-col justify-center rounded-2xl border border-[var(--border-card)] bg-[var(--bg-elevated)] px-4 py-3 min-w-[96px]">
               <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                 Uploaded
               </div>
-              <div className="mt-0.5 font-mono text-xl font-extrabold text-[var(--text-primary)]">
+              <div className="mt-1 font-mono text-2xl font-extrabold leading-none tabular-nums text-[var(--text-primary)]">
                 <CountUp to={stats.total} />
               </div>
             </div>
-            <div className="rounded-2xl border border-orange-500/35 bg-orange-500/8 px-3.5 py-2.5">
+            <div className="flex flex-col justify-center rounded-2xl border border-orange-500/35 bg-orange-500/8 px-4 py-3 min-w-[96px]">
               <div className={`text-[10px] font-bold uppercase tracking-wider ${FORMAT_COLOR_THEMES.Short.accentTextClass}`}>
                 Shorts
               </div>
-              <div className={`mt-0.5 font-mono text-xl font-extrabold ${FORMAT_COLOR_THEMES.Short.accentTextClass}`}>
+              <div className={`mt-1 font-mono text-2xl font-extrabold leading-none tabular-nums ${FORMAT_COLOR_THEMES.Short.accentTextClass}`}>
                 <CountUp to={stats.shortsCount} />
               </div>
             </div>
-            <div className="rounded-2xl border border-[#7C3AED]/35 bg-[#7C3AED]/8 px-3.5 py-2.5">
+            <div className="flex flex-col justify-center rounded-2xl border border-[#7C3AED]/35 bg-[#7C3AED]/8 px-4 py-3 min-w-[96px]">
               <div className={`text-[10px] font-bold uppercase tracking-wider ${FORMAT_COLOR_THEMES["Long-form"].accentTextClass}`}>
                 Long Videos
               </div>
-              <div className={`mt-0.5 font-mono text-xl font-extrabold ${FORMAT_COLOR_THEMES["Long-form"].accentTextClass}`}>
+              <div className={`mt-1 font-mono text-2xl font-extrabold leading-none tabular-nums ${FORMAT_COLOR_THEMES["Long-form"].accentTextClass}`}>
                 <CountUp to={stats.longsCount} />
               </div>
             </div>
-            <div className="rounded-2xl border border-[#DC2626]/30 bg-[#DC2626]/8 px-3.5 py-2.5">
+            <div className="flex flex-col justify-center rounded-2xl border border-[#DC2626]/30 bg-[#DC2626]/8 px-4 py-3 min-w-[96px]">
               <div className="text-[10px] font-bold uppercase tracking-wider text-[#DC2626]">
                 Needs SEO
               </div>
-              <div className="mt-0.5 font-mono text-xl font-extrabold text-[#DC2626]">
+              <div className="mt-1 font-mono text-2xl font-extrabold leading-none tabular-nums text-[#DC2626]">
                 <CountUp to={stats.needsSeo} />
               </div>
             </div>
