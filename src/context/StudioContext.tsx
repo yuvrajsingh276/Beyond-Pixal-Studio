@@ -450,6 +450,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         uploadDate: input.uploadDate,
         shortsPlanned: input.shortsPlanned,
         isCompleted: false,
+        createdBy: currentUser,
         researchSourceIds: [],
         fullScript: "",
         scenes: [
@@ -484,6 +485,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         pillar: input.pillar,
         status: "Planned" as const,
         relatedId: storyId,
+        createdBy: currentUser,
       };
 
       const uploadEvent = {
@@ -495,6 +497,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         pillar: input.pillar,
         status: "Planned" as const,
         relatedId: storyId,
+        createdBy: currentUser,
       };
 
       const newProject = {
