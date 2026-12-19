@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import {
   getYouTubeRedirectUri,
@@ -33,7 +34,16 @@ export async function GET(req: Request) {
   );
   authUrl.searchParams.set("access_type", "offline");
   authUrl.searchParams.set("prompt", "consent");
-  authUrl.searchParams.set("state", access.owner);
+  const state = `${access.owner}:${randomBytes(32).toString("hex")}`;
+  authUrl.searchParams.set("state", state);
 
-  return NextResponse.redirect(authUrl.toString());
+  const response = NextResponse.redirect(authUrl.toString());
+  response.cookies.set("bps_yt_oauth_state", state, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/api/youtube/callback",
+    maxAge: 10 * 60,
+  });
+  return response;
 }
