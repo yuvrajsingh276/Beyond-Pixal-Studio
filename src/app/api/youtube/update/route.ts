@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import {
   getValidYouTubeAccessToken,
   resolveChannelAccess,
+  isValidChannelOwner,
 } from "@/lib/youtubeApi";
+import { readJsonBody } from "@/lib/requestValidation";
 
 interface UpdateVideoPayload {
   owner?: string;
@@ -16,11 +18,18 @@ interface UpdateVideoPayload {
 
 export async function POST(req: Request) {
   try {
-    const body = (await req.json()) as UpdateVideoPayload;
+    const parsedBody = await readJsonBody<UpdateVideoPayload>(req, 16 * 1024);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ ok: false, error: "Invalid video update request." }, { status: parsedBody.status });
+    }
+    const body = parsedBody.data;
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ ok: false, error: "Invalid request body." }, { status: 400 });
     }
-    const access = await resolveChannelAccess(typeof body.owner === "string" ? body.owner : undefined);
+    if (body.owner !== undefined && (typeof body.owner !== "string" || !isValidChannelOwner(body.owner))) {
+      return NextResponse.json({ ok: false, error: "Invalid YouTube channel owner." }, { status: 400 });
+    }
+    const access = await resolveChannelAccess(body.owner);
     if (!access.allowed) {
       return NextResponse.json(
         { ok: false, error: "Forbidden: you can only update your own YouTube channel." },
@@ -44,6 +53,19 @@ export async function POST(req: Request) {
       );
     }
 
+    const channelRes = await fetch(
+      "https://www.googleapis.com/youtube/v3/channels?part=id&mine=true",
+      { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" }
+    );
+    if (!channelRes.ok) {
+      return NextResponse.json({ ok: false, error: "Could not verify the connected YouTube channel." }, { status: 502 });
+    }
+    const channelData = (await channelRes.json()) as { items?: Array<{ id?: string }> };
+    const connectedChannelId = channelData.items?.[0]?.id;
+    if (!connectedChannelId) {
+      return NextResponse.json({ ok: false, error: "No YouTube channel is available for this connection." }, { status: 404 });
+    }
+
     const getRes = await fetch(
       `https://www.googleapis.com/youtube/v3/videos?part=snippet,status&id=${encodeURIComponent(
         videoId
@@ -60,13 +82,13 @@ export async function POST(req: Request) {
 
     const existing = (await getRes.json()) as {
       items?: Array<{
-        snippet?: Record<string, unknown>;
+        snippet?: Record<string, unknown> & { channelId?: string };
         status?: { privacyStatus?: string };
       }>;
     };
 
     const current = existing.items?.[0];
-    if (!current) {
+    if (!current || current.snippet?.channelId !== connectedChannelId) {
       return NextResponse.json(
         { ok: false, error: `Video not found on ${access.owner}'s YouTube channel.` },
         { status: 404 }
