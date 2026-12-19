@@ -15,12 +15,12 @@ const FIXED_USERS = [
 
 interface AuthContextValue {
   user: string | null;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue>({
   user: null,
-  logout: () => {},
+  logout: async () => {},
 });
 
 export function useAuth() {
@@ -91,10 +91,18 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const logout = () => {
-    window.localStorage.removeItem(AUTH_KEY);
-    fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
-    setUser(null);
+  const logout = async () => {
+    try {
+      const res = await fetch("/api/auth/logout", {
+        method: "POST",
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      window.localStorage.removeItem(AUTH_KEY);
+      setUser(null);
+    } catch {
+      // Keep the authenticated UI in place if the server could not clear the HttpOnly cookie.
+    }
   };
 
   if (!ready) {
