@@ -28,9 +28,13 @@ export function verifyPasswordHash(password: string, stored: string): boolean {
   if (parts.length !== 3 || parts[0] !== "scrypt") return false;
   const [, salt, expectedHex] = parts;
   if (!salt || !expectedHex || !/^[a-f0-9]{128}$/i.test(expectedHex)) return false;
-  const derived = scryptSync(password, salt, 64);
-  const expected = Buffer.from(expectedHex, "hex");
-  return derived.length === expected.length && timingSafeEqual(derived, expected);
+  try {
+    const derived = scryptSync(password, salt, 64);
+    const expected = Buffer.from(expectedHex, "hex");
+    return derived.length === expected.length && timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
 }
 
 // Local-only overrides are never used when Supabase is configured.
@@ -82,7 +86,10 @@ export async function setUserPassword(username: StudioUsername, newPassword: str
       .eq("username", username)
       .select("username")
       .maybeSingle();
-    if (error) return { ok: false, error: error.message };
+    if (error) {
+      console.error("Studio password update failed:", error.message);
+      return { ok: false, error: "Supabase could not update the password." };
+    }
     if (!data) return { ok: false, error: "Studio user was not found; password was not changed." };
     return { ok: true };
   }
