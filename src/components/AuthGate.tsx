@@ -39,17 +39,28 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    queueMicrotask(() => {
-      if (cancelled) return;
+    const restoreSession = async () => {
       try {
-        const saved = window.localStorage.getItem(AUTH_KEY);
-        if (saved) setUser(saved);
+        const res = await fetch("/api/auth/session", { cache: "no-store" });
+        if (!res.ok) {
+          window.localStorage.removeItem(AUTH_KEY);
+          return;
+        }
+        const data = await res.json();
+        if (!cancelled && data?.authenticated && typeof data.username === "string") {
+          window.localStorage.setItem(AUTH_KEY, data.username);
+          setUser(data.username);
+        } else {
+          window.localStorage.removeItem(AUTH_KEY);
+        }
       } catch {
-        // ignore storage errors
+        // Fail closed: localStorage alone must never authenticate a user.
+        window.localStorage.removeItem(AUTH_KEY);
       } finally {
-        setReady(true);
+        if (!cancelled) setReady(true);
       }
-    });
+    };
+    void restoreSession();
     return () => {
       cancelled = true;
     };
