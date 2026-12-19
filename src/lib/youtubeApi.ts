@@ -112,6 +112,8 @@ export async function getValidYouTubeAccessToken(owner: ChannelOwner): Promise<{
         refresh_token: parsed.refresh_token,
         grant_type: "refresh_token",
       }),
+      signal: AbortSignal.timeout(15000),
+      cache: "no-store",
     });
 
     if (!tokenRes.ok) {
@@ -119,9 +121,10 @@ export async function getValidYouTubeAccessToken(owner: ChannelOwner): Promise<{
     }
 
     const refreshed = (await tokenRes.json()) as {
-      access_token: string;
+      access_token?: string;
       expires_in?: number;
     };
+    if (!refreshed.access_token) return { accessToken: null };
 
     const nextCookie: YouTubeTokenCookie = {
       access_token: refreshed.access_token,
