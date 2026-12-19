@@ -23,8 +23,8 @@ export async function POST(req: Request) {
       return NextResponse.json({
         ok: false,
         source: "gemini",
-        error: "Gemini extraction failed or is not configured.",
-      }, { status: 502 });
+        error: "Gemini is not configured. Add GEMINI_API_KEY to the server environment.",
+      }, { status: 503 });
     }
 
     const systemInstruction = `You are a strict Markdown-to-JSON extractor for "Beyond Pixels Studio" (YouTube 3D creative operations workspace).
@@ -108,11 +108,11 @@ Rules:
 
     if (!res) {
       return NextResponse.json({
-        ok: true,
-        source: "local",
+        ok: false,
+        source: "gemini",
         error: `Gemini extraction failed ${lastErr}`,
         story: null,
-      });
+      }, { status: 502 });
     }
 
     const data = (await res.json()) as {
