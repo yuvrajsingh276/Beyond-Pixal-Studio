@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
+import { getStudioSessionUser } from "@/lib/studioSession";
 
 interface ExtractRequest {
   markdown?: string;
 }
 
 export async function POST(req: Request) {
+  if (!(await getStudioSessionUser())) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   try {
     const body = (await req.json()) as ExtractRequest;
     const markdown = (body.markdown || "").trim();
