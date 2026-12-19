@@ -122,7 +122,7 @@ export function createEmptyBlueprint(
     id: `bp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     code,
     createdBy,
-    title: "Untitled Story Blueprint",
+    title: "",
     alternativeTitles: "",
     shortDescription: "",
     fullConcept: "",
@@ -185,7 +185,7 @@ export function createEmptyBlueprint(
 export const EMPTY_BLUEPRINT_TEMPLATE: BlueprintStory = {
   id: "bp-empty-001",
   code: "BP-001",
-  title: "Untitled Story",
+  title: "",
   alternativeTitles: "",
   shortDescription: "",
   fullConcept: "",

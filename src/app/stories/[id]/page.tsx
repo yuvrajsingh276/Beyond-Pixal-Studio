@@ -28,6 +28,7 @@ import {
   SampleBadge,
   inputClass,
   labelClass,
+  primaryBtnClass,
   secondaryBtnClass,
 } from "@/components/ui/StudioUI";
 import { BorderGlow } from "@/components/reactbits";
@@ -428,9 +429,18 @@ function StoryDetailContent() {
         </div>
       </Card>
 
-      {/* Bottom Action: Complete Video / Reopen */}
+      {/* Bottom Action: Post to YouTube / Mark Posted / Reopen */}
       {canEdit && (
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-end gap-2.5">
+          <Link
+            href={`/youtube-analysis/${encodeURIComponent(`story_${story.id}`)}?owner=${encodeURIComponent(
+              story.createdBy === "Advit" ? "Advit" : "Shuvashish"
+            )}`}
+            className={primaryBtnClass}
+          >
+            <PlaySquare className="h-4 w-4" />
+            Post / Optimize on YouTube
+          </Link>
           {completed ? (
             <button
               onClick={() => setEpisodeCompleted(story.id, false)}
@@ -445,7 +455,7 @@ function StoryDetailContent() {
               className="gk-btn-whatsapp"
             >
               <CheckCircle2 className="h-4 w-4" />
-              Complete Video
+              Mark Posted &amp; Complete
             </button>
           )}
         </div>

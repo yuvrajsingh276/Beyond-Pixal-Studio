@@ -204,6 +204,13 @@ export function BlueprintWorkspace() {
   const [selectedDate, setSelectedDate] = useState("2026-12-18");
   const [selectedTargetOwner, setSelectedTargetOwner] = useState<"Shuvashish" | "Advit">("Shuvashish");
   const [scheduledToast, setScheduledToast] = useState<string | null>(null);
+  const [scheduledResult, setScheduledResult] = useState<{
+    title: string;
+    date: string;
+    owner: string;
+    format: VideoFormat;
+    storyId: string;
+  } | null>(null);
 
   // AI Story Generator Modal + Voice Input
   const [aiModalOpen, setAiModalOpen] = useState(false);
@@ -521,6 +528,13 @@ export function BlueprintWorkspace() {
   }, [previewCells, state.stories, isStoryCompleted, activeBp.format, selectedDate]);
 
   const openMarkCompleteCalendar = () => {
+    if (!activeBp.title.trim()) {
+      setScheduledToast("Please enter a Story Title before scheduling.");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      setTimeout(() => setScheduledToast(null), 4000);
+      return;
+    }
+    setScheduledResult(null);
     const next = suggestNextSlotDate(activeBp.format);
     setSelectedDate(next);
     const [y, m] = next.split("-").map(Number);
@@ -529,21 +543,28 @@ export function BlueprintWorkspace() {
   };
 
   const confirmScheduleToCalendar = () => {
+    const cleanTitle = activeBp.title.trim();
+    if (!cleanTitle) return;
     const targetOwner = isAdmin ? selectedTargetOwner : currentUser;
 
-    const { date } = createCompletedStoryToCalendar({
-      title: activeBp.title,
+    const { storyId, date } = createCompletedStoryToCalendar({
+      title: cleanTitle,
       format: activeBp.format,
       notes: activeBp.script.fullNarration || activeBp.shortDescription || activeBp.fullConcept,
       scheduledDate: selectedDate,
       createdBy: targetOwner,
     });
     patchBp({ overallStatus: "Ready", createdBy: targetOwner });
-    setCalPreviewOpen(false);
+    setScheduledResult({
+      title: cleanTitle,
+      date,
+      owner: targetOwner,
+      format: activeBp.format,
+      storyId,
+    });
     setScheduledToast(
-      `"${activeBp.title}" assigned to ${targetOwner} & scheduled on ${date} (${activeBp.format})!`
+      `"${cleanTitle}" scheduled on ${date} in ${targetOwner}'s Calendar (${activeBp.format})!`
     );
-    setTimeout(() => setScheduledToast(null), 4500);
   };
 
   const updatePart = (partId: string, partial: Partial<StoryPart>) => {
@@ -1297,10 +1318,21 @@ export function BlueprintWorkspace() {
             Delete Story
           </button>
 
-          <SpecularButton onClick={openMarkCompleteCalendar}>
-            <CalendarDays className="h-4 w-4" />
-            Mark Story Complete
-          </SpecularButton>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {activeBp.overallStatus === "Ready" && (
+              <Link
+                href="/"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#16A34A]/40 bg-[#16A34A]/10 px-4 text-xs font-bold text-[#16A34A] dark:text-emerald-300"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                Scheduled · View Calendar
+              </Link>
+            )}
+            <SpecularButton onClick={openMarkCompleteCalendar}>
+              <CalendarDays className="h-4 w-4" />
+              {activeBp.overallStatus === "Ready" ? "Reschedule Date" : "Mark Story Complete"}
+            </SpecularButton>
+          </div>
         </div>
       )}
 
@@ -1551,10 +1583,79 @@ export function BlueprintWorkspace() {
       {/* Calendar Preview Modal (Mark Story Complete -> Green Open Slots) */}
       <Modal
         open={calPreviewOpen}
-        onClose={() => setCalPreviewOpen(false)}
-        title="Schedule Preview — Confirm Calendar Date"
+        onClose={() => {
+          setCalPreviewOpen(false);
+          setScheduledResult(null);
+        }}
+        title={
+          scheduledResult
+            ? "Story Scheduled Successfully!"
+            : "Schedule Preview — Confirm Calendar Date"
+        }
         maxWidth="max-w-3xl"
       >
+        {scheduledResult ? (
+          <div className="space-y-5 py-2 text-center">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#16A34A]/15 text-[#16A34A]">
+              <CheckCircle2 className="h-8 w-8" />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="font-heading text-lg font-extrabold text-[var(--text-primary)]">
+                {scheduledResult.title}
+              </h3>
+              <p className="text-sm text-[var(--text-muted)]">
+                Scheduled on{" "}
+                <strong className="font-mono text-[#16A34A]">{scheduledResult.date}</strong>{" "}
+                in{" "}
+                <strong className="text-[#2563EB]">{scheduledResult.owner}&apos;s Calendar</strong>{" "}
+                ({scheduledResult.format === "Short" ? "Short Video" : "Long Video"}).
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <Link
+                href="/"
+                onClick={() => {
+                  setCalPreviewOpen(false);
+                  setScheduledResult(null);
+                }}
+                className={primaryBtnClass}
+              >
+                <CalendarDays className="h-4 w-4" />
+                View on Dashboard Calendar
+              </Link>
+              <Link
+                href={`/stories/${encodeURIComponent(scheduledResult.storyId)}`}
+                onClick={() => {
+                  setCalPreviewOpen(false);
+                  setScheduledResult(null);
+                }}
+                className={secondaryBtnClass}
+              >
+                Open Story Details
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  const code = `BP-${String(blueprints.length + 1).padStart(3, "0")}`;
+                  const created = createEmptyBlueprint(
+                    code,
+                    activeBp.format,
+                    isAdmin ? selectedTargetOwner : currentUser
+                  );
+                  setBlueprints((prev) => [created, ...prev]);
+                  setSelectedBpId(created.id);
+                  setCalPreviewOpen(false);
+                  setScheduledResult(null);
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                className={secondaryBtnClass}
+              >
+                <Plus className="h-4 w-4" />
+                Create Another Story
+              </button>
+            </div>
+          </div>
+        ) : (
         <div className="space-y-4">
           {isAdmin && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#2563EB]/25 bg-[#2563EB]/6 px-4 py-2.5">
@@ -1737,6 +1838,7 @@ export function BlueprintWorkspace() {
             </div>
           </div>
         </div>
+        )}
       </Modal>
     </div>
   );
