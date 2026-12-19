@@ -26,6 +26,7 @@ function mapVideoItem(
     id: string;
     snippet?: {
       title?: string;
+      channelId?: string;
       description?: string;
       tags?: string[];
       publishedAt?: string;
@@ -91,11 +92,8 @@ export async function GET(req: Request) {
   try {
     let ids: string[] = [];
 
-    if (specificId) {
-      ids = [specificId];
-    } else {
-      const chRes = await fetch(
-        "https://www.googleapis.com/youtube/v3/channels?part=contentDetails&mine=true",
+    const chRes = await fetch(
+      "https://www.googleapis.com/youtube/v3/channels?part=id,contentDetails&mine=true",
         { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" }
       );
       if (!chRes.ok) {
@@ -104,13 +102,21 @@ export async function GET(req: Request) {
           { status: 500 }
         );
       }
-      const chData = (await chRes.json()) as {
-        items?: Array<{
-          contentDetails?: { relatedPlaylists?: { uploads?: string } };
-        }>;
-      };
-      const uploadsId =
-        chData.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
+    const chData = (await chRes.json()) as {
+      items?: Array<{
+        id?: string;
+        contentDetails?: { relatedPlaylists?: { uploads?: string } };
+      }>;
+    };
+    const channelId = chData.items?.[0]?.id;
+    if (!channelId) {
+      return NextResponse.json({ ok: false, error: "No connected YouTube channel was found." }, { status: 404 });
+    }
+
+    if (specificId) {
+      ids = [specificId];
+    } else {
+      const uploadsId = chData.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
       if (!uploadsId) {
         return NextResponse.json({ ok: true, owner: access.owner, videos: [] });
       }
@@ -124,7 +130,7 @@ export async function GET(req: Request) {
       if (!plRes.ok) {
         return NextResponse.json(
           { ok: false, error: "Failed to load uploaded videos." },
-          { status: 500 }
+          { status: 502 }
         );
       }
       const plData = (await plRes.json()) as {
@@ -156,10 +162,14 @@ export async function GET(req: Request) {
     const vData = (await vRes.json()) as {
       items?: Parameters<typeof mapVideoItem>[0][];
     };
+    const ownedVideos = (vData.items ?? []).filter((video) => video.snippet?.channelId === channelId);
+    if (specificId && ownedVideos.length === 0) {
+      return NextResponse.json({ ok: false, error: "Video not found on the connected channel." }, { status: 404 });
+    }
     return NextResponse.json({
       ok: true,
       owner: access.owner,
-      videos: (vData.items ?? []).map((v) => mapVideoItem(v, access.owner)),
+      videos: ownedVideos.map((v) => mapVideoItem(v, access.owner)),
     });
   } catch {
     return NextResponse.json(
