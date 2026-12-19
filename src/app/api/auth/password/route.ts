@@ -52,7 +52,11 @@ export async function POST(req: Request) {
       if (!result.ok) return NextResponse.json({ ok: false, error: result.error || "Unable to reset password." }, { status: 500 });
       return NextResponse.json({ ok: true, message: `${targetUser}'s password has been reset to default.` });
     }
-    const newPassword = body.newPassword ?? "";
+    if (typeof body.newPassword !== "string" ||
+        (body.currentPassword !== undefined && typeof body.currentPassword !== "string")) {
+      return NextResponse.json({ ok: false, error: "Invalid password fields." }, { status: 400 });
+    }
+    const newPassword = body.newPassword;
     if (newPassword.length < 10 || newPassword.length > 256) {
       return NextResponse.json({ ok: false, error: "New password must be between 10 and 256 characters." }, { status: 400 });
     }
