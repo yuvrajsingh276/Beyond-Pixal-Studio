@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getStudioSessionUser } from "@/lib/studioSession";
+import { readJsonBody } from "@/lib/requestValidation";
 
 interface AIStoryRequest {
   prompt: string;
@@ -200,15 +201,18 @@ Return ONLY valid JSON matching this exact shape:
         generationConfig: {
           temperature: 0.75,
           responseMimeType: "application/json",
+          maxOutputTokens: 4096,
         },
       }),
+      signal: AbortSignal.timeout(45000),
+      cache: "no-store",
     });
 
     if (attempt.ok) {
       res = attempt;
       break;
     }
-    lastErrorText = `(${attempt.status} ${model}): ${(await attempt.text()).slice(0, 180)}`;
+    lastErrorText = `(${attempt.status} ${model})`;
   }
 
   if (!res) {
@@ -233,8 +237,10 @@ Return ONLY valid JSON matching this exact shape:
     .trim();
 
   const parsed = JSON.parse(cleaned) as Partial<GeneratedStory>;
-  const scenes: GeneratedScene[] = Array.isArray(parsed.scenes)
-    ? parsed.scenes.map((sc, idx) => ({
+  if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.scenes) || parsed.scenes.length === 0) {
+    throw new Error("Gemini returned an incomplete story response.");
+  }
+  const scenes: GeneratedScene[] = parsed.scenes.slice(0, 12).map((sc, idx) => ({
         title: sc.title || `Scene ${idx + 1}`,
         durationSeconds: Number(sc.durationSeconds) || (isShort ? 15 : 50),
         narration: sc.narration || "",
@@ -242,8 +248,7 @@ Return ONLY valid JSON matching this exact shape:
         cameraMovement: sc.cameraMovement || "Smooth orbital push-in",
         productionMethod: sc.productionMethod || "Blender 3D",
         aiPrompt: sc.aiPrompt || "",
-      }))
-    : [];
+      }));
 
   const fullNarration =
     parsed.fullNarration?.trim() ||
@@ -271,8 +276,15 @@ Return ONLY valid JSON matching this exact shape:
 export async function POST(req: Request) {
   if (!(await getStudioSessionUser())) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   try {
-    const body = (await req.json()) as AIStoryRequest;
-    const prompt = (body.prompt || "").trim();
+    const parsedBody = await readJsonBody<AIStoryRequest>(req, 16 * 1024);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ ok: false, error: parsedBody.status === 413 ? "Prompt is too large." : "Invalid JSON request." }, { status: parsedBody.status });
+    }
+    const body = parsedBody.data;
+    if (!body || typeof body !== "object" || Array.isArray(body) || typeof body.prompt !== "string") {
+      return NextResponse.json({ ok: false, error: "A valid story prompt is required." }, { status: 400 });
+    }
+    const prompt = body.prompt.trim();
     const format: "Short" | "Long-form" =
       body.format === "Short" || prompt.toLowerCase().includes("short")
         ? "Short"
@@ -280,6 +292,10 @@ export async function POST(req: Request) {
 
     if (!prompt) {
       return NextResponse.json({ ok: false, error: "Please enter a story prompt." }, { status: 400 });
+    }
+
+    if (prompt.length > 8000) {
+      return NextResponse.json({ ok: false, error: "Prompt must be 8,000 characters or fewer." }, { status: 400 });
     }
 
     const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -298,7 +314,7 @@ export async function POST(req: Request) {
       {
         ok: false,
         source: "gemini",
-        error: error instanceof Error ? error.message : "Gemini story generation failed.",
+        error: "Gemini story generation failed. Check API access, model availability, and quota."
       },
       { status: 502 }
     );
