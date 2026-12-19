@@ -58,6 +58,40 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Invalid blueprints payload." }, { status: 400 });
     }
 
+    // Prevent an upsert from taking ownership of another user's existing row.
+    if (!isAdmin) {
+      if (body.stories?.some((story) => story.createdBy && story.createdBy !== user)) {
+        return NextResponse.json({ ok: false, error: "Cannot write stories owned by another user." }, { status: 403 });
+      }
+      if (body.blueprints?.some((blueprint) => blueprint.createdBy && blueprint.createdBy !== user)) {
+        return NextResponse.json({ ok: false, error: "Cannot write blueprints owned by another user." }, { status: 403 });
+      }
+
+      const storyIds = (body.stories ?? []).map((story) => story.id).filter(Boolean);
+      if (storyIds.length) {
+        const { data, error } = await supabase.from("stories").select("id, created_by").in("id", storyIds);
+        if (error) {
+          console.error("Story ownership check failed:", error);
+          return NextResponse.json({ ok: false, error: "Unable to verify story ownership." }, { status: 500 });
+        }
+        if (data?.some((row) => row.created_by !== user)) {
+          return NextResponse.json({ ok: false, error: "Cannot overwrite a story owned by another user." }, { status: 403 });
+        }
+      }
+
+      const blueprintIds = (body.blueprints ?? []).map((blueprint) => blueprint.id).filter(Boolean);
+      if (blueprintIds.length) {
+        const { data, error } = await supabase.from("story_blueprints").select("id, created_by").in("id", blueprintIds);
+        if (error) {
+          console.error("Blueprint ownership check failed:", error);
+          return NextResponse.json({ ok: false, error: "Unable to verify blueprint ownership." }, { status: 500 });
+        }
+        if (data?.some((row) => row.created_by !== user)) {
+          return NextResponse.json({ ok: false, error: "Cannot overwrite a blueprint owned by another user." }, { status: 403 });
+        }
+      }
+    }
+
     if (body.stories?.length) {
       const rows = body.stories.filter((s) => isAdmin || !s.createdBy || s.createdBy === user).map((s) => ({
         id: s.id, code: s.code || "BP-001", title: s.title || "Untitled",
