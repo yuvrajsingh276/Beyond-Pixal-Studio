@@ -5,6 +5,7 @@ import {
   getYouTubeCookieName,
   isYouTubeOAuthConfigured,
   resolveChannelAccess,
+  isValidChannelOwner,
 } from "@/lib/youtubeApi";
 
 async function fetchChannelInfo(owner: ChannelOwner) {
@@ -65,6 +66,9 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const requested = url.searchParams.get("owner");
   const configured = isYouTubeOAuthConfigured();
+  if (requested !== null && requested !== "ALL" && !isValidChannelOwner(requested)) {
+    return NextResponse.json({ ok: false, error: "Invalid YouTube channel owner." }, { status: 400 });
+  }
   const access = await resolveChannelAccess(requested);
 
   if (!access.sessionUser) {
