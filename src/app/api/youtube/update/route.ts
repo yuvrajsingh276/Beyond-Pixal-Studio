@@ -88,7 +88,7 @@ export async function POST(req: Request) {
     if (tags.join(",").length > 500) {
       return NextResponse.json({ ok: false, error: "YouTube tags must total 500 characters or fewer." }, { status: 400 });
     }
-    const categoryId = typeof body.categoryId === "string" && /^\\d{1,3}$/.test(body.categoryId)
+    const categoryId = typeof body.categoryId === "string" && /^\d{1,3}$/.test(body.categoryId)
       ? body.categoryId
       : (current.snippet?.categoryId as string) || "27";
 
