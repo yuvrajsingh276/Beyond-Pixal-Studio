@@ -36,7 +36,7 @@ export async function GET() {
       configured: true,
       connected: false,
       mode: "local",
-      message: error.message,
+      message: "Supabase health check failed. Verify server credentials and database access.",
     });
   }
 
