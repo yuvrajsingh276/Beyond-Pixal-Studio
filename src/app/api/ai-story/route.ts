@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getStudioSessionUser } from "@/lib/studioSession";
 
 interface AIStoryRequest {
   prompt: string;
@@ -268,6 +269,7 @@ Return ONLY valid JSON matching this exact shape:
 }
 
 export async function POST(req: Request) {
+  if (!(await getStudioSessionUser())) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   try {
     const body = (await req.json()) as AIStoryRequest;
     const prompt = (body.prompt || "").trim();
