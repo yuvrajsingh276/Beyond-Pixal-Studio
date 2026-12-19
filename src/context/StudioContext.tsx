@@ -543,7 +543,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
 
       return storyId;
     },
-    [state.stories.length, state.strategy.targetAudience, state.strategy.voiceStyle, state.settings.ownerName, updateState]
+    [state.stories.length, state.strategy.targetAudience, state.strategy.voiceStyle, state.settings.ownerName, currentUser, updateState]
   );
 
   const setEpisodeCompleted = useCallback(
