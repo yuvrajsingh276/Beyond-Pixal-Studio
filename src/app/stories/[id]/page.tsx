@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useStudio } from "@/context/StudioContext";
 import { getFormatTheme } from "@/lib/formatColors";
+import { STORY_PRODUCTION_STEPS, getProductionPercent } from "@/lib/productionSteps";
 import { BlueprintStory } from "@/types/blueprint";
 import {
   Badge,
@@ -41,6 +42,7 @@ function StoryDetailContent() {
     hydrated,
     isStoryCompleted,
     setEpisodeCompleted,
+    setStoryProductionStep,
     deleteStory,
     canEdit,
     isAdmin,
@@ -55,7 +57,7 @@ function StoryDetailContent() {
   const matchingBp = useMemo(() => {
     if (!hydrated || !story || typeof window === "undefined") return null;
     try {
-      const raw = window.localStorage.getItem("bps_blueprints_v1");
+      const raw = window.localStorage.getItem("bps_blueprints_v2");
       if (!raw) return null;
       const bps = JSON.parse(raw) as BlueprintStory[];
       return (
@@ -154,6 +156,29 @@ function StoryDetailContent() {
   const thumbPrompt = matchingBp?.publishing.thumbnailPrompt || "";
   const thumbUrl = matchingBp?.publishing.thumbnailDataUrl;
 
+  const blenderBriefText = [
+    `TITLE: ${story.title}`,
+    `FORMAT: ${story.format === "Long-form" ? "Long Video" : "Short Video"}`,
+    `SUMMARY / CONCEPT:\n${matchingBp?.fullConcept || matchingBp?.shortDescription || story.logline || "N/A"}`,
+    hookText ? `HOOK:\n${hookText}` : "",
+    `FULL NARRATION:\n${fullNarration || "N/A"}`,
+    `VISUAL STYLE & SCENES (${scenesToDisplay.length}):\n${
+      scenesToDisplay.length > 0
+        ? scenesToDisplay
+            .map(
+              (sc) =>
+                `Scene ${sc.sceneNumber} — ${sc.title} (${sc.durationSeconds}s | Style: ${sc.method}${
+                  sc.camera ? ` | Camera: ${sc.camera}` : ""
+                }${sc.audio ? ` | Audio: ${sc.audio}` : ""})\nVisual: ${sc.visual || "N/A"}`
+            )
+            .join("\n\n")
+        : story.visualDirectionNotes || "Blender 3D Animation"
+    }`,
+    story.blenderCgiRequirements ? `BLENDER CGI NOTES:\n${story.blenderCgiRequirements}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n---\n\n");
+
   return (
     <div className="space-y-6">
       {/* Top Bar */}
@@ -164,6 +189,15 @@ function StoryDetailContent() {
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => handleCopy("blender", blenderBriefText)}
+            className={secondaryBtnClass + " min-h-[40px] px-3.5 text-xs"}
+            title="Copy summary, narration & visual style for Blender AI"
+          >
+            <Copy className="h-3.5 w-3.5" />
+            {copiedField === "blender" ? "Copied for Blender!" : "Copy for Blender AI"}
+          </button>
           <Link
             href={`/stories?code=${encodeURIComponent(story.code)}`}
             className={secondaryBtnClass + " min-h-[40px] px-3.5 text-xs"}
@@ -429,33 +463,121 @@ function StoryDetailContent() {
         </div>
       </Card>
 
-      {/* Bottom Action: Post to YouTube / Mark Posted / Reopen */}
+      {/* 4. PRODUCTION STATUS BAR */}
+      {(() => {
+        const currentStep = completed ? 6 : Math.max(1, Math.min(6, story.productionStep ?? 1));
+        const pct = getProductionPercent(currentStep, completed);
+        const fmtTheme = getFormatTheme(story.format);
+        const currentStepObj = STORY_PRODUCTION_STEPS[currentStep - 1] ?? STORY_PRODUCTION_STEPS[0];
+        return (
+          <Card className="p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <span className="font-heading text-sm font-bold text-[var(--text-primary)]">
+                    Production Status Pipeline
+                  </span>
+                  <Badge variant={completed ? "green" : "blue"}>
+                    {currentStepObj.label}
+                  </Badge>
+                </div>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Click any stage as you progress: {currentStepObj.description}
+                </p>
+              </div>
+              <span className="font-mono text-sm font-bold text-[var(--text-primary)]">
+                {pct}%
+              </span>
+            </div>
+
+            {/* Continuous Progress Bar */}
+            <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--bg-elevated)] border border-[var(--border-card)]">
+              <div
+                className="h-full rounded-full transition-all duration-300"
+                style={{
+                  width: `${pct}%`,
+                  backgroundColor: completed
+                    ? "#16A34A"
+                    : fmtTheme.isShort
+                    ? "var(--format-short)"
+                    : "var(--format-long)",
+                }}
+              />
+            </div>
+
+            {/* 6 Clickable Stages */}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+              {STORY_PRODUCTION_STEPS.map((st) => {
+                const done = currentStep >= st.step;
+                const isCurrent = currentStep === st.step;
+                return (
+                  <button
+                    key={st.step}
+                    type="button"
+                    disabled={!canEdit}
+                    onClick={() => setStoryProductionStep(story.id, st.step)}
+                    className={`flex flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-left transition ${
+                      done
+                        ? completed
+                          ? "border-[#16A34A]/40 bg-[#16A34A]/10 text-[#15803D] dark:text-[#86EFAC]"
+                          : fmtTheme.isShort
+                          ? "border-[#F97316]/45 bg-[#F97316]/12 text-[#C2410C] dark:text-[#FDBA74]"
+                          : "border-[#7C3AED]/45 bg-[#7C3AED]/12 text-[#6D28D9] dark:text-[#DDD6FE]"
+                        : "border-[var(--border-card)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:border-[#2563EB]/40"
+                    } ${isCurrent ? "ring-1 ring-current" : ""}`}
+                  >
+                    <div className="flex w-full items-center justify-between gap-1">
+                      <span className="font-mono text-[10px] font-bold">
+                        STEP {st.step}
+                      </span>
+                      {done && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
+                    </div>
+                    <span className="text-xs font-semibold leading-tight">
+                      {st.shortLabel}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </Card>
+        );
+      })()}
+
+      {/* Bottom Action: YouTube SEO & Upload / Mark as Uploaded */}
       {canEdit && (
         <div className="flex flex-wrap items-center justify-end gap-2.5">
           <Link
             href={`/youtube-analysis/${encodeURIComponent(`story_${story.id}`)}?owner=${encodeURIComponent(
               story.createdBy === "Advit" ? "Advit" : "Shuvashish"
             )}`}
-            className={primaryBtnClass}
+            className={completed ? secondaryBtnClass : primaryBtnClass}
           >
             <PlaySquare className="h-4 w-4" />
-            Post / Optimize on YouTube
+            YouTube SEO &amp; Upload
           </Link>
           {completed ? (
-            <button
-              onClick={() => setEpisodeCompleted(story.id, false)}
-              className={secondaryBtnClass}
-            >
-              <RotateCcw className="h-4 w-4" />
-              Move back to Upcoming
-            </button>
+            <>
+              <span className="gk-btn-whatsapp pointer-events-none">
+                <CheckCircle2 className="h-4 w-4" />
+                Uploaded &amp; Completed
+              </span>
+              <button
+                type="button"
+                onClick={() => setEpisodeCompleted(story.id, false)}
+                className={secondaryBtnClass}
+              >
+                <RotateCcw className="h-4 w-4" />
+                Move back to Upcoming
+              </button>
+            </>
           ) : (
             <button
+              type="button"
               onClick={() => setEpisodeCompleted(story.id, true)}
-              className="gk-btn-whatsapp"
+              className={secondaryBtnClass}
             >
               <CheckCircle2 className="h-4 w-4" />
-              Mark Posted &amp; Complete
+              Mark as Uploaded
             </button>
           )}
         </div>

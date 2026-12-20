@@ -7,10 +7,12 @@ import {
 
 export async function GET() {
   if (!(await getStudioSessionUser())) return NextResponse.json({ configured: false, connected: false, error: "Unauthorized" }, { status: 401 });
+  const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
   if (!isSupabaseConfigured()) {
     return NextResponse.json({
       configured: false,
       connected: false,
+      geminiConfigured,
       mode: "local",
       message: "Supabase env vars not set. Using local browser storage.",
     });
@@ -21,6 +23,7 @@ export async function GET() {
     return NextResponse.json({
       configured: false,
       connected: false,
+      geminiConfigured,
       mode: "local",
       message: "Supabase client unavailable.",
     });
@@ -35,6 +38,7 @@ export async function GET() {
     return NextResponse.json({
       configured: true,
       connected: false,
+      geminiConfigured,
       mode: "local",
       message: "Supabase health check failed. Verify server credentials and database access.",
     });
@@ -43,6 +47,7 @@ export async function GET() {
   return NextResponse.json({
     configured: true,
     connected: true,
+    geminiConfigured,
     mode: "supabase",
     message: "Supabase connected.",
   });

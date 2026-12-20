@@ -1,12 +1,19 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Settings as SettingsIcon,
   RotateCcw,
   Check,
   KeyRound,
   ShieldCheck,
+  Database,
+  Sparkles,
+  PlaySquare,
+  RefreshCw,
+  PlugZap,
+  ExternalLink,
 } from "lucide-react";
 import { useStudio } from "@/context/StudioContext";
 import {
@@ -30,7 +37,58 @@ export default function SettingsPage() {
     supabaseConnected,
   } = useStudio();
 
+  const [activeTab, setActiveTab] = useState<"general" | "integrations">("general");
   const [saved, setSaved] = useState(false);
+
+  // Live Integrations Status
+  const [intLoading, setIntLoading] = useState(false);
+  const [supaStatus, setSupaStatus] = useState<{
+    configured: boolean;
+    connected: boolean;
+    geminiConfigured?: boolean;
+    message?: string;
+  } | null>(null);
+  const [ytStatus, setYtStatus] = useState<{
+    oauthConfigured?: boolean;
+    channels?: Array<{
+      owner: string;
+      connected: boolean;
+      channel: { title: string; handle?: string } | null;
+    }>;
+  } | null>(null);
+
+  const loadIntegrations = useCallback(async () => {
+    setIntLoading(true);
+    try {
+      const [sRes, yRes] = await Promise.all([
+        fetch("/api/supabase/status", { cache: "no-store" }),
+        fetch("/api/youtube/status", { cache: "no-store" }),
+      ]);
+      if (sRes.ok) {
+        setSupaStatus(await sRes.json());
+      }
+      if (yRes.ok) {
+        setYtStatus(await yRes.json());
+      }
+    } catch {
+      // ignore network error
+    } finally {
+      setIntLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === "integrations") {
+      loadIntegrations();
+    }
+  }, [activeTab, loadIntegrations]);
+
+  const handleDisconnectYoutube = async (owner: string) => {
+    await fetch(`/api/youtube/disconnect?owner=${encodeURIComponent(owner)}`, {
+      method: "POST",
+    }).catch(() => {});
+    loadIntegrations();
+  };
 
   // Password Change / Reset State
   const [targetUser, setTargetUser] = useState<string>(currentUser);
@@ -82,8 +140,184 @@ export default function SettingsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Settings"
-        subtitle="Account password management and workspace preferences."
+        subtitle="Account password management, workspace preferences, and live integrations."
       />
+
+      {/* Settings Tabs */}
+      <div className="inline-flex flex-wrap items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-card)] p-1.5">
+        <button
+          type="button"
+          onClick={() => setActiveTab("general")}
+          className={`inline-flex min-h-[38px] items-center gap-2 rounded-full px-4 text-xs font-bold transition ${
+            activeTab === "general"
+              ? "bg-[#2563EB] text-white shadow-sm shadow-[#2563EB]/25"
+              : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          <SettingsIcon className="h-3.5 w-3.5" />
+          Account &amp; Workspace
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("integrations")}
+          className={`inline-flex min-h-[38px] items-center gap-2 rounded-full px-4 text-xs font-bold transition ${
+            activeTab === "integrations"
+              ? "bg-[#2563EB] text-white shadow-sm shadow-[#2563EB]/25"
+              : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          <PlugZap className="h-3.5 w-3.5" />
+          Integrations
+        </button>
+      </div>
+
+      {activeTab === "integrations" ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-[var(--text-muted)]">
+              Live connection health for Supabase Cloud, YouTube Data API, and Gemini AI.
+            </p>
+            <button
+              type="button"
+              disabled={intLoading}
+              onClick={loadIntegrations}
+              className={secondaryBtnClass + " min-h-[38px] px-4 text-xs"}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${intLoading ? "animate-spin" : ""}`} />
+              {intLoading ? "Checking..." : "Refresh Status"}
+            </button>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-3">
+            {/* 1. Supabase Card */}
+            <Card className="p-5 flex flex-col justify-between space-y-4">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-heading text-sm font-bold text-[var(--text-primary)]">
+                    <Database className="h-4 w-4 text-[#16A34A]" />
+                    Supabase Cloud
+                  </div>
+                  <Badge variant={supaStatus?.connected ?? supabaseConnected ? "green" : "amber"}>
+                    {supaStatus?.connected ?? supabaseConnected ? "Connected" : "Not Connected"}
+                  </Badge>
+                </div>
+                <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                  {supaStatus?.message ||
+                    (supabaseConnected
+                      ? "Cloud PostgreSQL sync is active for stories, blueprints & users."
+                      : "Running on local browser storage. Check Supabase environment keys.")}
+                </p>
+              </div>
+              <div className="border-t border-[var(--border-card)] pt-3 text-[11px] font-mono text-[var(--text-muted)]">
+                Mode: {supaStatus?.connected ?? supabaseConnected ? "Cloud Sync (PostgreSQL)" : "Local Fallback"}
+              </div>
+            </Card>
+
+            {/* 2. Gemini AI Card */}
+            <Card className="p-5 flex flex-col justify-between space-y-4">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-heading text-sm font-bold text-[var(--text-primary)]">
+                    <Sparkles className="h-4 w-4 text-[#7C3AED]" />
+                    Gemini AI API
+                  </div>
+                  <Badge variant={supaStatus?.geminiConfigured ? "green" : "amber"}>
+                    {supaStatus?.geminiConfigured ? "Connected" : "Not Configured"}
+                  </Badge>
+                </div>
+                <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                  {supaStatus?.geminiConfigured
+                    ? "AI Story Writer, MD Auto-Extract & YouTube SEO AI suggestions are active."
+                    : "GEMINI_API_KEY is missing in environment variables."}
+                </p>
+              </div>
+              <div className="border-t border-[var(--border-card)] pt-3 text-[11px] font-mono text-[var(--text-muted)]">
+                Key Status: {supaStatus?.geminiConfigured ? "Configured (Server-side)" : "Missing"}
+              </div>
+            </Card>
+
+            {/* 3. YouTube Data API Card */}
+            <Card className="p-5 flex flex-col justify-between space-y-4">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-heading text-sm font-bold text-[var(--text-primary)]">
+                    <PlaySquare className="h-4 w-4 text-[#DC2626]" />
+                    YouTube Data API
+                  </div>
+                  <Badge
+                    variant={
+                      ytStatus?.channels?.some((c) => c.connected)
+                        ? "green"
+                        : ytStatus?.oauthConfigured
+                        ? "blue"
+                        : "amber"
+                    }
+                  >
+                    {ytStatus?.channels?.some((c) => c.connected)
+                      ? "Connected"
+                      : ytStatus?.oauthConfigured
+                      ? "Ready to Connect"
+                      : "OAuth Not Set"}
+                  </Badge>
+                </div>
+                <div className="space-y-2">
+                  {(ytStatus?.channels ?? []).map((ch) => (
+                    <div
+                      key={ch.owner}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[var(--text-primary)] truncate">
+                          {ch.owner} Channel
+                        </div>
+                        <div className="text-[11px] text-[var(--text-muted)] truncate">
+                          {ch.connected && ch.channel ? ch.channel.title : "Not connected"}
+                        </div>
+                      </div>
+                      {ch.connected ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDisconnectYoutube(ch.owner)}
+                          className="shrink-0 rounded-full border border-[#DC2626]/30 bg-[#DC2626]/10 px-2.5 py-1 text-[11px] font-semibold text-[#DC2626] hover:bg-[#DC2626]/20"
+                        >
+                          Disconnect
+                        </button>
+                      ) : ytStatus?.oauthConfigured ? (
+                        <a
+                          href={`/api/youtube/auth?owner=${encodeURIComponent(ch.owner)}`}
+                          className="shrink-0 rounded-full bg-[#2563EB] px-2.5 py-1 text-[11px] font-semibold text-white hover:brightness-110"
+                        >
+                          Connect
+                        </a>
+                      ) : null}
+                    </div>
+                  ))}
+                  {(!ytStatus?.channels || ytStatus.channels.length === 0) && (
+                    <p className="text-xs text-[var(--text-muted)]">
+                      {ytStatus?.oauthConfigured
+                        ? "Connect your YouTube channel to sync videos & SEO."
+                        : "Set YOUTUBE_CLIENT_ID & YOUTUBE_CLIENT_SECRET in environment."}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="border-t border-[var(--border-card)] pt-3 flex items-center justify-between text-[11px]">
+                <span className="font-mono text-[var(--text-muted)]">
+                  OAuth: {ytStatus?.oauthConfigured ? "Ready" : "Missing Keys"}
+                </span>
+                <Link
+                  href="/youtube-analysis"
+                  className="inline-flex items-center gap-1 font-semibold text-[#2563EB] hover:underline"
+                >
+                  Open YT Analysis
+                  <ExternalLink className="h-3 w-3" />
+                </Link>
+              </div>
+            </Card>
+          </div>
+        </div>
+      ) : (
+        <>
 
       {/* Account Password Change & Reset (Role-Restricted) */}
       <Card className="p-5 space-y-4">
@@ -265,6 +499,8 @@ export default function SettingsPage() {
           </div>
         </Card>
       </div>
+        </>
+      )}
     </div>
   );
 }

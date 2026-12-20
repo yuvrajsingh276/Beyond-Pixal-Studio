@@ -12,8 +12,9 @@ import {
   Smartphone,
   Plus,
 } from "lucide-react";
-import { AdminViewFilter, useStudio } from "@/context/StudioContext";
+import { useStudio } from "@/context/StudioContext";
 import { getFormatTheme } from "@/lib/formatColors";
+import { STORY_PRODUCTION_STEPS, getProductionPercent } from "@/lib/productionSteps";
 import { Story } from "@/types/studio";
 import {
   Badge,
@@ -22,7 +23,7 @@ import {
   primaryBtnClass,
   secondaryBtnClass,
 } from "@/components/ui/StudioUI";
-import { CountUp, PillNav } from "@/components/reactbits";
+import { CountUp } from "@/components/reactbits";
 
 function getGreeting(hour: number): string {
   if (hour < 12) return "Good morning";
@@ -34,7 +35,15 @@ function calculateStoryProgress(st: Story, completed: boolean): {
   pct: number;
   stage: string;
 } {
-  if (completed) return { pct: 100, stage: "Published / Complete" };
+  if (completed) return { pct: 100, stage: "Published" };
+  if (typeof st.productionStep === "number" && st.productionStep >= 1) {
+    const clamped = Math.min(6, Math.max(1, st.productionStep));
+    const stepDef = STORY_PRODUCTION_STEPS[clamped - 1];
+    return {
+      pct: getProductionPercent(clamped, false),
+      stage: stepDef?.label ?? "Story Ready",
+    };
+  }
   let score = 0;
   if (st.title?.trim()) score += 15;
   if (st.logline?.trim()) score += 15;
@@ -61,18 +70,18 @@ export default function OverviewPage() {
     hydrated,
     isAdmin,
     currentUser,
-    adminViewFilter,
-    setAdminViewFilter,
     isVisibleToViewer,
     isStoryCompleted,
   } = useStudio();
 
   const [nowDate, setNowDate] = useState<Date>(() => new Date());
-  const [ytStats, setYtStats] = useState<{
-    connected: boolean;
-    views: number;
-    subscribers: number;
-  }>({ connected: false, views: 0, subscribers: 0 });
+  const [ytChannels, setYtChannels] = useState<
+    Array<{
+      owner: string;
+      connected?: boolean;
+      channel?: { views?: string; subscribers?: string } | null;
+    }>
+  >([]);
 
   useEffect(() => {
     setNowDate(new Date());
@@ -80,23 +89,31 @@ export default function OverviewPage() {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!data?.channels) return;
-        let views = 0;
-        let subs = 0;
-        let anyConnected = false;
-        for (const ch of Object.values(data.channels) as Array<{
-          connected?: boolean;
-          channel?: { views?: string; subscribers?: string } | null;
-        }>) {
-          if (ch?.connected && ch.channel) {
-            anyConnected = true;
-            views += Number(ch.channel.views || 0);
-            subs += Number(ch.channel.subscribers || 0);
-          }
-        }
-        setYtStats({ connected: anyConnected, views, subscribers: subs });
+        const list = Array.isArray(data.channels)
+          ? data.channels
+          : Object.entries(data.channels).map(([owner, val]) => ({
+              owner,
+              ...(val as object),
+            }));
+        setYtChannels(list);
       })
       .catch(() => {});
   }, []);
+
+  const ytStats = useMemo(() => {
+    let views = 0;
+    let subs = 0;
+    let anyConnected = false;
+    for (const ch of ytChannels) {
+      if (!isVisibleToViewer(ch.owner)) continue;
+      if (ch?.connected && ch.channel) {
+        anyConnected = true;
+        views += Number(ch.channel.views || 0);
+        subs += Number(ch.channel.subscribers || 0);
+      }
+    }
+    return { connected: anyConnected, views, subscribers: subs };
+  }, [ytChannels, isVisibleToViewer]);
 
   const visibleStories = useMemo(
     () => state.stories.filter((s) => isVisibleToViewer(s.createdBy)),
@@ -172,24 +189,6 @@ export default function OverviewPage() {
           </Link>
         </div>
       </div>
-
-      {/* Admin View Switcher */}
-      {isAdmin && (
-        <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between rounded-[20px] border border-[#2563EB]/25 bg-[#2563EB]/6 px-4 py-2.5">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#2563EB] dark:text-[#93C5FD]">
-            Admin View
-          </span>
-          <PillNav
-            activeKey={adminViewFilter === "ALL" ? "Yuvraj" : adminViewFilter}
-            onSelect={(k) => setAdminViewFilter(k as AdminViewFilter)}
-            items={[
-              { key: "Yuvraj", label: "Yuvraj" },
-              { key: "Shuvashish", label: "Shuvashish" },
-              { key: "Advit", label: "Advit" },
-            ]}
-          />
-        </div>
-      )}
 
       {/* 4 KPI Cards: Panel Content | Published Views | In Production | Subscribers */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

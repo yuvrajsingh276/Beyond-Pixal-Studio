@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -25,9 +25,10 @@ import {
   LogOut,
   TrendingUp,
   LayoutGrid,
+  Tv,
 } from "lucide-react";
 import { NAV_GROUPS, NAV_ITEMS } from "@/lib/navigation";
-import { useStudio } from "@/context/StudioContext";
+import { AdminViewFilter, useStudio } from "@/context/StudioContext";
 import { useAuth } from "@/components/AuthGate";
 import { AnimatedThemeToggler } from "@/components/magicui/AnimatedThemeToggler";
 
@@ -52,9 +53,44 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/";
-  const { state, activeRole, supabaseConnected } = useStudio();
+  const {
+    state,
+    activeRole,
+    supabaseConnected,
+    isAdmin,
+    currentUser,
+    adminViewFilter,
+    setAdminViewFilter,
+  } = useStudio();
   const { logout, user } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [channelNames, setChannelNames] = useState<{ Shuvashish: string; Advit: string }>({
+    Shuvashish: "YouTube 1",
+    Advit: "YouTube 2",
+  });
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("bps_yt_channel_labels_v1");
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<{ Shuvashish: string; Advit: string }>;
+        setChannelNames({
+          Shuvashish: parsed.Shuvashish?.trim() || "YouTube 1",
+          Advit: parsed.Advit?.trim() || "YouTube 2",
+        });
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const selectedChannelOwner: "Shuvashish" | "Advit" = isAdmin
+    ? adminViewFilter === "Advit"
+      ? "Advit"
+      : "Shuvashish"
+    : currentUser === "Advit"
+    ? "Advit"
+    : "Shuvashish";
 
   const isActive = (href: string) => {
     if (href === "/") return pathname === "/";
@@ -82,8 +118,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
+        {/* Current Channel Switcher (Above Overview) */}
+        <div className="px-3 pt-4 pb-1">
+          <div className="rounded-xl border border-[var(--border-card)] bg-[var(--bg-elevated)] p-2.5 space-y-1.5">
+            <div className="flex items-center gap-1.5 px-1 text-[10px] font-semibold uppercase tracking-widest text-[var(--text-muted)]/80">
+              <Tv className="h-3 w-3 text-[#2563EB]" />
+              Current Channel
+            </div>
+            {isAdmin ? (
+              <select
+                aria-label="Current Channel"
+                value={selectedChannelOwner}
+                onChange={(e) => setAdminViewFilter(e.target.value as AdminViewFilter)}
+                className="w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-2.5 py-2 text-xs font-bold text-[var(--text-primary)] outline-none transition focus:border-[#2563EB]"
+              >
+                <option value="Shuvashish">{channelNames.Shuvashish} · Shuvashish</option>
+                <option value="Advit">{channelNames.Advit} · Advit</option>
+              </select>
+            ) : (
+              <div className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-2.5 py-2 text-xs font-bold text-[var(--text-primary)] truncate">
+                {channelNames[selectedChannelOwner]} · {selectedChannelOwner}
+              </div>
+            )}
+          </div>
+        </div>
+
         {/* Navigation Links */}
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+        <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-5">
           {NAV_GROUPS.map((group) => {
             const items = NAV_ITEMS.filter((i) => i.group === group);
             return (
@@ -180,6 +241,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onClick={() => setMobileMenuOpen(false)}
           />
           <div className="relative z-10 mt-16 max-h-[calc(100vh-4rem)] overflow-y-auto border-b border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-4 shadow-2xl">
+            <div className="mb-3 rounded-xl border border-[var(--border-card)] bg-[var(--bg-elevated)] p-2.5 space-y-1.5">
+              <div className="flex items-center gap-1.5 px-1 text-[10px] font-semibold uppercase tracking-widest text-[var(--text-muted)]/80">
+                <Tv className="h-3 w-3 text-[#2563EB]" />
+                Current Channel
+              </div>
+              {isAdmin ? (
+                <select
+                  aria-label="Current Channel Mobile"
+                  value={selectedChannelOwner}
+                  onChange={(e) => {
+                    setAdminViewFilter(e.target.value as AdminViewFilter);
+                    setMobileMenuOpen(false);
+                  }}
+                  className="w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-2.5 py-2 text-xs font-bold text-[var(--text-primary)] outline-none"
+                >
+                  <option value="Shuvashish">{channelNames.Shuvashish} · Shuvashish</option>
+                  <option value="Advit">{channelNames.Advit} · Advit</option>
+                </select>
+              ) : (
+                <div className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-2.5 py-2 text-xs font-bold text-[var(--text-primary)]">
+                  {channelNames[selectedChannelOwner]} · {selectedChannelOwner}
+                </div>
+              )}
+            </div>
             <div className="grid gap-4 sm:grid-cols-2">
               {NAV_GROUPS.map((group) => {
                 const items = NAV_ITEMS.filter((i) => i.group === group);

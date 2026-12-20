@@ -71,6 +71,7 @@ export interface Story {
   uploadDate?: string;
   shortsPlanned?: number;
   isCompleted?: boolean;
+  productionStep?: number;
   createdBy?: string;
   researchSourceIds: string[];
   fullScript: string;

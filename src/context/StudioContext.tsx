@@ -36,6 +36,7 @@ interface StudioContextValue {
   suggestNextSlotDate: (format: VideoFormat, afterDateYMD?: string) => string;
   createCompletedStoryToCalendar: (input: AutoScheduleStoryInput) => { storyId: string; date: string };
   setEpisodeCompleted: (storyId: string, completed: boolean) => void;
+  setStoryProductionStep: (storyId: string, step: number) => void;
   deleteStory: (storyId: string) => void;
   isStoryCompleted: (storyId: string) => boolean;
   resetToSample: () => void;
@@ -73,7 +74,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const currentUser = user || "Yuvraj";
   const isAdmin = currentUser === "Yuvraj";
-  const [adminViewFilter, setAdminViewFilter] = useState<AdminViewFilter>("Yuvraj");
+  const [adminViewFilter, setAdminViewFilter] = useState<AdminViewFilter>("Shuvashish");
 
   const [state, setState] = useState<StudioState>(EMPTY_STATE);
   const [hydrated, setHydrated] = useState(false);
@@ -379,6 +380,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         uploadDate: targetDate,
         shortsPlanned: input.format === "Short" ? 1 : 0,
         isCompleted: false,
+        productionStep: 1,
         createdBy: owner,
         researchSourceIds: [],
         fullScript: input.notes.trim(),
@@ -574,7 +576,14 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         (prev) => ({
           ...prev,
           stories: prev.stories.map((s) =>
-            s.id === storyId ? { ...s, isCompleted: completed, updatedAt: new Date().toISOString() } : s
+            s.id === storyId
+              ? {
+                  ...s,
+                  isCompleted: completed,
+                  productionStep: completed ? 6 : Math.min(s.productionStep ?? 1, 5),
+                  updatedAt: new Date().toISOString(),
+                }
+              : s
           ),
           calendar: prev.calendar.map((c) =>
             c.relatedId === storyId ? { ...c, status: completed ? "Done" : "Planned" } : c
@@ -593,6 +602,37 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         {
           action: completed ? "Marked episode as Completed / Uploaded" : "Reopened episode to Upcoming",
           module: "Dashboard",
+          target: storyId,
+        }
+      );
+    },
+    [updateState]
+  );
+
+  const setStoryProductionStep = useCallback(
+    (storyId: string, step: number) => {
+      const clamped = Math.max(1, Math.min(6, step));
+      const completed = clamped >= 6;
+      updateState(
+        (prev) => ({
+          ...prev,
+          stories: prev.stories.map((s) =>
+            s.id === storyId
+              ? {
+                  ...s,
+                  productionStep: clamped,
+                  isCompleted: completed,
+                  updatedAt: new Date().toISOString(),
+                }
+              : s
+          ),
+          calendar: prev.calendar.map((c) =>
+            c.relatedId === storyId ? { ...c, status: completed ? "Done" : "Planned" } : c
+          ),
+        }),
+        {
+          action: `Updated production step to ${clamped}/6`,
+          module: "Story Pipeline",
           target: storyId,
         }
       );
@@ -643,6 +683,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       suggestNextSlotDate,
       createCompletedStoryToCalendar,
       setEpisodeCompleted,
+      setStoryProductionStep,
       deleteStory,
       isStoryCompleted,
       resetToSample,
@@ -668,6 +709,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       suggestNextSlotDate,
       createCompletedStoryToCalendar,
       setEpisodeCompleted,
+      setStoryProductionStep,
       deleteStory,
       isStoryCompleted,
       resetToSample,

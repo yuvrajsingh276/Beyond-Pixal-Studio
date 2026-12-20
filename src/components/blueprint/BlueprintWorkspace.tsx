@@ -894,6 +894,45 @@ export function BlueprintWorkspace() {
               <span className="rounded-full border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-1.5 text-[11px] font-mono text-[var(--text-muted)] whitespace-nowrap">
                 {activeBp.language} · {activeBp.targetDuration}
               </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const scenes = activeBp.parts.flatMap((p) => p.scenes);
+                  const brief = [
+                    `TITLE: ${activeBp.title || "Untitled"}`,
+                    `FORMAT: ${activeBp.format === "Long-form" ? "Long Video" : "Short Video"}`,
+                    `SUMMARY / CONCEPT:\n${activeBp.fullConcept || activeBp.shortDescription || "N/A"}`,
+                    activeBp.script.hook ? `HOOK:\n${activeBp.script.hook}` : "",
+                    `FULL NARRATION:\n${activeBp.script.fullNarration || "N/A"}`,
+                    `VISUAL STYLE & SCENES (${scenes.length}):\n${
+                      scenes.length > 0
+                        ? scenes
+                            .map(
+                              (sc) =>
+                                `Scene ${sc.sceneNumber} — ${sc.title} (${sc.durationSeconds}s | Style: ${sc.productionMethod}${
+                                  sc.cameraMovement ? ` | Camera: ${sc.cameraMovement}` : ""
+                                }${
+                                  sc.soundDesign.backgroundMusic || sc.soundDesign.soundEffects
+                                    ? ` | Audio: ${sc.soundDesign.backgroundMusic || sc.soundDesign.soundEffects}`
+                                    : ""
+                                })\nVisual: ${sc.visualDescription || "N/A"}${
+                                  sc.aiPlan.imagePrompt ? `\nAI Prompt: ${sc.aiPlan.imagePrompt}` : ""
+                                }`
+                            )
+                            .join("\n\n")
+                        : "Blender 3D Animation"
+                    }`,
+                  ]
+                    .filter(Boolean)
+                    .join("\n\n---\n\n");
+                  handleCopyText("blenderBrief", brief);
+                }}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--border-card)] bg-[var(--bg-card)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[#2563EB]/45 hover:text-[#2563EB]"
+                title="Copy summary, narration & visual style for Blender AI"
+              >
+                <Copy className="h-3.5 w-3.5 shrink-0" />
+                {copiedField === "blenderBrief" ? "Copied for Blender!" : "Copy for Blender AI"}
+              </button>
             </div>
           </div>
 
