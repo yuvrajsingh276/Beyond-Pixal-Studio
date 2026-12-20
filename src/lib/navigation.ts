@@ -13,6 +13,14 @@ export const NAV_GROUPS: NavGroup[] = ["Workspace"];
 
 export const NAV_ITEMS: NavItem[] = [
   {
+    id: "overview",
+    label: "Overview",
+    shortLabel: "Overview",
+    href: "/overview",
+    group: "Workspace",
+    description: "Channel greeting, KPI summary & production pipeline",
+  },
+  {
     id: "dashboard",
     label: "Dashboard",
     shortLabel: "Dashboard",

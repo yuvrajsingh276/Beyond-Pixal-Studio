@@ -23,6 +23,7 @@ import {
   CheckCircle2,
   LogOut,
   TrendingUp,
+  LayoutGrid,
 } from "lucide-react";
 import { NAV_GROUPS, NAV_ITEMS } from "@/lib/navigation";
 import { useStudio } from "@/context/StudioContext";
@@ -30,6 +31,7 @@ import { useAuth } from "@/components/AuthGate";
 import { AnimatedThemeToggler } from "@/components/magicui/AnimatedThemeToggler";
 
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
+  overview: LayoutGrid,
   dashboard: LayoutDashboard,
   strategy: Compass,
   calendar: CalendarDays,

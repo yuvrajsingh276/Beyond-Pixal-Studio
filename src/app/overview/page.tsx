@@ -1,0 +1,354 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  FileText,
+  Eye,
+  Clapperboard,
+  Users,
+  ArrowRight,
+  Film,
+  Smartphone,
+  Plus,
+} from "lucide-react";
+import { AdminViewFilter, useStudio } from "@/context/StudioContext";
+import { getFormatTheme } from "@/lib/formatColors";
+import { Story } from "@/types/studio";
+import {
+  Badge,
+  Card,
+  EmptyState,
+  primaryBtnClass,
+  secondaryBtnClass,
+} from "@/components/ui/StudioUI";
+import { CountUp, PillNav } from "@/components/reactbits";
+
+function getGreeting(hour: number): string {
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+function calculateStoryProgress(st: Story, completed: boolean): {
+  pct: number;
+  stage: string;
+} {
+  if (completed) return { pct: 100, stage: "Published / Complete" };
+  let score = 0;
+  if (st.title?.trim()) score += 15;
+  if (st.logline?.trim()) score += 15;
+  if (st.fullScript?.trim() && st.fullScript.trim().length > 40) score += 25;
+  if (st.scenes && st.scenes.length > 0) score += 20;
+  if (st.uploadDate) score += 15;
+  if (st.approvalStatus === "Approved") score += 10;
+
+  const pct = Math.min(95, Math.max(10, score));
+  const stage =
+    pct >= 75
+      ? "Final Review"
+      : pct >= 50
+      ? "In Production"
+      : pct >= 30
+      ? "Scripting & Visuals"
+      : "Idea & Planning";
+  return { pct, stage };
+}
+
+export default function OverviewPage() {
+  const {
+    state,
+    hydrated,
+    isAdmin,
+    currentUser,
+    adminViewFilter,
+    setAdminViewFilter,
+    isVisibleToViewer,
+    isStoryCompleted,
+  } = useStudio();
+
+  const [nowDate, setNowDate] = useState<Date>(() => new Date());
+  const [ytStats, setYtStats] = useState<{
+    connected: boolean;
+    views: number;
+    subscribers: number;
+  }>({ connected: false, views: 0, subscribers: 0 });
+
+  useEffect(() => {
+    setNowDate(new Date());
+    fetch("/api/youtube/status?owner=ALL", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data?.channels) return;
+        let views = 0;
+        let subs = 0;
+        let anyConnected = false;
+        for (const ch of Object.values(data.channels) as Array<{
+          connected?: boolean;
+          channel?: { views?: string; subscribers?: string } | null;
+        }>) {
+          if (ch?.connected && ch.channel) {
+            anyConnected = true;
+            views += Number(ch.channel.views || 0);
+            subs += Number(ch.channel.subscribers || 0);
+          }
+        }
+        setYtStats({ connected: anyConnected, views, subscribers: subs });
+      })
+      .catch(() => {});
+  }, []);
+
+  const visibleStories = useMemo(
+    () => state.stories.filter((s) => isVisibleToViewer(s.createdBy)),
+    [state.stories, isVisibleToViewer]
+  );
+
+  const inProductionStories = useMemo(
+    () => visibleStories.filter((s) => !isStoryCompleted(s.id)),
+    [visibleStories, isStoryCompleted]
+  );
+
+  const completedStories = useMemo(
+    () => visibleStories.filter((s) => isStoryCompleted(s.id)),
+    [visibleStories, isStoryCompleted]
+  );
+
+  const pipelineItems = useMemo(
+    () =>
+      visibleStories.map((st) => {
+        const done = isStoryCompleted(st.id);
+        const { pct, stage } = calculateStoryProgress(st, done);
+        return { story: st, done, pct, stage };
+      }),
+    [visibleStories, isStoryCompleted]
+  );
+
+  if (!hydrated) {
+    return (
+      <div className="space-y-4 animate-pulse">
+        <div className="h-16 w-72 rounded-2xl bg-[var(--bg-card)]" />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="h-28 rounded-[20px] bg-[var(--bg-card)]" />
+          <div className="h-28 rounded-[20px] bg-[var(--bg-card)]" />
+          <div className="h-28 rounded-[20px] bg-[var(--bg-card)]" />
+          <div className="h-28 rounded-[20px] bg-[var(--bg-card)]" />
+        </div>
+        <div className="h-64 rounded-[20px] bg-[var(--bg-card)]" />
+      </div>
+    );
+  }
+
+  const formattedDate = nowDate.toLocaleDateString("en-US", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  const greeting = getGreeting(nowDate.getHours());
+
+  return (
+    <div className="space-y-5">
+      {/* Greeting Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            {formattedDate}
+          </div>
+          <h1 className="mt-1 font-heading text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--text-primary)]">
+            {greeting}, {currentUser}
+          </h1>
+          <p className="mt-1 text-sm text-[var(--text-muted)]">
+            Here&apos;s what&apos;s happening across your channel today.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href="/stories" className={primaryBtnClass}>
+            <Plus className="h-4 w-4" />
+            New Story
+          </Link>
+          <Link href="/" className={secondaryBtnClass}>
+            Open Calendar
+          </Link>
+        </div>
+      </div>
+
+      {/* Admin View Switcher */}
+      {isAdmin && (
+        <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between rounded-[20px] border border-[#2563EB]/25 bg-[#2563EB]/6 px-4 py-2.5">
+          <span className="text-xs font-bold uppercase tracking-wider text-[#2563EB] dark:text-[#93C5FD]">
+            Admin View
+          </span>
+          <PillNav
+            activeKey={adminViewFilter === "ALL" ? "Yuvraj" : adminViewFilter}
+            onSelect={(k) => setAdminViewFilter(k as AdminViewFilter)}
+            items={[
+              { key: "Yuvraj", label: "Yuvraj" },
+              { key: "Shuvashish", label: "Shuvashish" },
+              { key: "Advit", label: "Advit" },
+            ]}
+          />
+        </div>
+      )}
+
+      {/* 4 KPI Cards: Panel Content | Published Views | In Production | Subscribers */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Card className="p-4 sm:p-5 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[var(--text-muted)]">
+              Panel Content
+            </span>
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#2563EB]/12 text-[#2563EB]">
+              <FileText className="h-4 w-4" />
+            </div>
+          </div>
+          <div className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-[var(--text-primary)]">
+            <CountUp to={visibleStories.length} />
+          </div>
+          <div className="text-[11px] text-[var(--text-muted)]">
+            {completedStories.length} completed · {inProductionStories.length} active
+          </div>
+        </Card>
+
+        <Card className="p-4 sm:p-5 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[var(--text-muted)]">
+              Published Views
+            </span>
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#16A34A]/12 text-[#16A34A]">
+              <Eye className="h-4 w-4" />
+            </div>
+          </div>
+          <div className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-[var(--text-primary)]">
+            {ytStats.connected ? <CountUp to={ytStats.views} /> : "—"}
+          </div>
+          <div className="text-[11px] text-[var(--text-muted)]">
+            {ytStats.connected ? "Live from YouTube" : "Connect YouTube in Analysis"}
+          </div>
+        </Card>
+
+        <Card className="p-4 sm:p-5 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[var(--text-muted)]">
+              In Production
+            </span>
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-orange-500/12 text-orange-600">
+              <Clapperboard className="h-4 w-4" />
+            </div>
+          </div>
+          <div className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-[var(--text-primary)]">
+            <CountUp to={inProductionStories.length} />
+          </div>
+          <div className="text-[11px] text-[var(--text-muted)]">
+            Upcoming &amp; active videos
+          </div>
+        </Card>
+
+        <Card className="p-4 sm:p-5 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[var(--text-muted)]">
+              Subscribers
+            </span>
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#7C3AED]/12 text-[#7C3AED]">
+              <Users className="h-4 w-4" />
+            </div>
+          </div>
+          <div className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-[var(--text-primary)]">
+            {ytStats.connected ? <CountUp to={ytStats.subscribers} /> : "—"}
+          </div>
+          <div className="text-[11px] text-[var(--text-muted)]">
+            {ytStats.connected ? "Total channel subscribers" : "Connect YouTube in Analysis"}
+          </div>
+        </Card>
+      </div>
+
+      {/* Large Production Pipeline Card */}
+      <Card className="p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-card)] pb-3.5">
+          <div>
+            <h2 className="font-heading text-lg font-extrabold text-[var(--text-primary)]">
+              Production Pipeline
+            </h2>
+            <p className="text-xs text-[var(--text-muted)]">
+              Real-time completion progress for every video in your workspace.
+            </p>
+          </div>
+          <Badge variant="blue">{pipelineItems.length} Video(s)</Badge>
+        </div>
+
+        {pipelineItems.length === 0 ? (
+          <EmptyState
+            icon={<Clapperboard className="h-6 w-6" />}
+            title="No videos in pipeline yet"
+            description="Create a story in New Story or click any date on the Dashboard Calendar to start tracking progress."
+            action={
+              <Link href="/stories" className={primaryBtnClass}>
+                <Plus className="h-4 w-4" />
+                Create First Story
+              </Link>
+            }
+          />
+        ) : (
+          <div className="space-y-3">
+            {pipelineItems.map(({ story, done, pct, stage }) => {
+              const theme = getFormatTheme(story.format);
+              const barCls = done
+                ? "bg-[#16A34A]"
+                : theme.isShort
+                ? "bg-[var(--format-short)]"
+                : "bg-[var(--format-long)]";
+
+              return (
+                <Link
+                  key={story.id}
+                  href={`/stories/${story.id}`}
+                  className="block rounded-2xl border border-[var(--border-card)] bg-[var(--bg-elevated)] p-4 transition hover:border-[#2563EB]/50"
+                >
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0 flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${theme.badgeClass}`}
+                      >
+                        {theme.isShort ? (
+                          <Smartphone className="h-3 w-3" />
+                        ) : (
+                          <Film className="h-3 w-3" />
+                        )}
+                        {theme.shortLabel}
+                      </span>
+                      <span className="font-heading text-sm font-bold text-[var(--text-primary)] truncate">
+                        {story.title}
+                      </span>
+                      {isAdmin && story.createdBy && (
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          · {story.createdBy}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="text-xs font-medium text-[var(--text-muted)]">
+                        {stage}
+                      </span>
+                      <span className="font-mono text-sm font-extrabold tabular-nums text-[var(--text-primary)] min-w-[42px] text-right">
+                        {pct}%
+                      </span>
+                      <ArrowRight className="h-4 w-4 text-[#2563EB]" />
+                    </div>
+                  </div>
+
+                  <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-[var(--bg-card)] border border-[var(--border-card)]">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${barCls}`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
