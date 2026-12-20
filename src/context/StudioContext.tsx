@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from "react";
 import { ContentPillar, Story, StudioState, UserRole, VideoFormat } from "@/types/studio";
 import { INITIAL_STUDIO_STATE } from "@/data/sampleData";
 import { useAuth } from "@/components/AuthGate";
@@ -633,34 +633,61 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
     [state.stories, isAdmin, currentUser, updateState, supabaseConnected]
   );
 
+  const contextValue = useMemo<StudioContextValue>(
+    () => ({
+      state,
+      hydrated,
+      updateState,
+      logActivity,
+      addIdeaWithCalendar,
+      suggestNextSlotDate,
+      createCompletedStoryToCalendar,
+      setEpisodeCompleted,
+      deleteStory,
+      isStoryCompleted,
+      resetToSample,
+      clearAllData,
+      importWorkspaceJson,
+      exportWorkspaceJson,
+      canEdit,
+      canManageTeam,
+      activeRole,
+      currentUser,
+      isAdmin,
+      adminViewFilter,
+      setAdminViewFilter,
+      isVisibleToViewer,
+      supabaseConnected,
+    }),
+    [
+      state,
+      hydrated,
+      updateState,
+      logActivity,
+      addIdeaWithCalendar,
+      suggestNextSlotDate,
+      createCompletedStoryToCalendar,
+      setEpisodeCompleted,
+      deleteStory,
+      isStoryCompleted,
+      resetToSample,
+      clearAllData,
+      importWorkspaceJson,
+      exportWorkspaceJson,
+      canEdit,
+      canManageTeam,
+      activeRole,
+      currentUser,
+      isAdmin,
+      adminViewFilter,
+      setAdminViewFilter,
+      isVisibleToViewer,
+      supabaseConnected,
+    ]
+  );
+
   return (
-    <StudioContext.Provider
-      value={{
-        state,
-        hydrated,
-        updateState,
-        logActivity,
-        addIdeaWithCalendar,
-        suggestNextSlotDate,
-        createCompletedStoryToCalendar,
-        setEpisodeCompleted,
-        deleteStory,
-        isStoryCompleted,
-        resetToSample,
-        clearAllData,
-        importWorkspaceJson,
-        exportWorkspaceJson,
-        canEdit,
-        canManageTeam,
-        activeRole,
-        currentUser,
-        isAdmin,
-        adminViewFilter,
-        setAdminViewFilter,
-        isVisibleToViewer,
-        supabaseConnected,
-      }}
-    >
+    <StudioContext.Provider value={contextValue}>
       {children}
     </StudioContext.Provider>
   );
