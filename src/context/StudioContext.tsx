@@ -162,9 +162,15 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
             ? state.stories
             : state.stories.filter((story) => (story.createdBy || "Yuvraj") === currentUser),
         }),
-      }).catch(() => {
-        // Non-fatal: localStorage remains up to date
-      });
+      })
+        .then((res) => {
+          if (!res.ok) {
+            console.error("Studio stories sync failed with status:", res.status);
+          }
+        })
+        .catch((err) => {
+          console.error("Studio stories sync error:", err);
+        });
     }, 500);
     return () => clearTimeout(timer);
   }, [state.stories, hydrated, supabaseConnected, user, isAdmin, currentUser]);
@@ -424,9 +430,25 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         }
       );
 
+      if (supabaseConnected) {
+        fetch("/api/studio/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ stories: [newStory] }),
+        })
+          .then((res) => {
+            if (!res.ok) {
+              console.error("Immediate story schedule sync failed:", res.status);
+            }
+          })
+          .catch((err) => {
+            console.error("Immediate story schedule sync error:", err);
+          });
+      }
+
       return { storyId, date: targetDate };
     },
-    [currentUser, isAdmin, state.stories.length, state.strategy.targetAudience, state.strategy.voiceStyle, suggestNextSlotDate, updateState]
+    [currentUser, isAdmin, state.stories.length, state.strategy.targetAudience, state.strategy.voiceStyle, suggestNextSlotDate, supabaseConnected, updateState]
   );
 
   const addIdeaWithCalendar = useCallback(
