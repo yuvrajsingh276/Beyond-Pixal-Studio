@@ -79,6 +79,10 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       const data = await res.json();
       if (res.ok && data?.ok) {
         window.localStorage.setItem(AUTH_KEY, data.username);
+        if (window.location.pathname !== "/") {
+          window.location.replace("/");
+          return;
+        }
         setUser(data.username);
         setPassword("");
       } else {
