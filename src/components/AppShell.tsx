@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
   Compass,
@@ -50,17 +51,10 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
 };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const [pathname, setPathname] = useState("/");
+  const pathname = usePathname() || "/";
   const { state, activeRole, supabaseConnected } = useStudio();
   const { logout, user } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  useEffect(() => {
-    const syncPath = () => setPathname(window.location.pathname);
-    queueMicrotask(syncPath);
-    window.addEventListener("popstate", syncPath);
-    return () => window.removeEventListener("popstate", syncPath);
-  }, []);
 
   const isActive = (href: string) => {
     if (href === "/") return pathname === "/";

@@ -366,6 +366,17 @@ export function BlueprintWorkspace() {
     setTimeout(() => setCopiedField(null), 1800);
   };
 
+  const hasBlueprintContent = (b: BlueprintStory) =>
+    Boolean(
+      b.title.trim() ||
+        b.shortDescription.trim() ||
+        b.fullConcept.trim() ||
+        b.script.hook.trim() ||
+        b.script.fullNarration.trim() ||
+        b.publishing.videoTitle.trim() ||
+        b.publishing.description.trim()
+    );
+
   useEffect(() => {
     let cancelled = false;
     queueMicrotask(() => {
@@ -373,21 +384,30 @@ export function BlueprintWorkspace() {
       try {
         const raw = window.localStorage.getItem(STORAGE_KEY);
         const queryCode = new URLSearchParams(window.location.search).get("code");
+        const defaultOwner = isAdmin ? "Shuvashish" : currentUser;
         if (raw) {
           const parsed = JSON.parse(raw) as BlueprintStory[];
           if (Array.isArray(parsed) && parsed.length > 0) {
-            setBlueprints(parsed);
             const matched = queryCode
               ? parsed.find((b) => b.code.toLowerCase() === queryCode.toLowerCase())
               : null;
-            setSelectedBpId((matched ?? parsed[0]).id);
+            if (matched) {
+              setBlueprints(parsed);
+              setSelectedBpId(matched.id);
+            } else {
+              const nonEmpty = parsed.filter(hasBlueprintContent);
+              const nextCode = `BP-${String(nonEmpty.length + 1).padStart(3, "0")}`;
+              const fresh = createEmptyBlueprint(nextCode, "Short", defaultOwner);
+              setBlueprints([fresh, ...nonEmpty]);
+              setSelectedBpId(fresh.id);
+            }
+            return;
           }
-        } else {
-          const fresh = [createEmptyBlueprint("BP-001", "Short", currentUser)];
-          setBlueprints(fresh);
-          setSelectedBpId(fresh[0].id);
-          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
         }
+        const fresh = createEmptyBlueprint("BP-001", "Short", defaultOwner);
+        setBlueprints([fresh]);
+        setSelectedBpId(fresh.id);
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify([fresh]));
       } catch {
         // ignore storage errors
       } finally {
@@ -397,7 +417,7 @@ export function BlueprintWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, [currentUser]);
+  }, [currentUser, isAdmin]);
 
   // Load blueprints from Supabase when connected (single source of truth)
   useEffect(() => {
@@ -408,16 +428,19 @@ export function BlueprintWorkspace() {
       .then((data: { configured?: boolean; blueprints?: BlueprintStory[] | null } | null) => {
         if (cancelled || !data?.configured || !Array.isArray(data.blueprints)) return;
         const queryCode = new URLSearchParams(window.location.search).get("code");
-        if (data.blueprints.length > 0) {
+        const defaultOwner = isAdmin ? "Shuvashish" : currentUser;
+        const matched = queryCode
+          ? data.blueprints.find((b) => b.code.toLowerCase() === queryCode.toLowerCase())
+          : null;
+        if (matched) {
           setBlueprints(data.blueprints);
-          const matched = queryCode
-            ? data.blueprints.find((b) => b.code.toLowerCase() === queryCode.toLowerCase())
-            : null;
-          setSelectedBpId((matched ?? data.blueprints[0]).id);
+          setSelectedBpId(matched.id);
         } else {
-          const fresh = [createEmptyBlueprint("BP-001", "Short", currentUser)];
-          setBlueprints(fresh);
-          setSelectedBpId(fresh[0].id);
+          const nonEmpty = data.blueprints.filter(hasBlueprintContent);
+          const nextCode = `BP-${String(nonEmpty.length + 1).padStart(3, "0")}`;
+          const fresh = createEmptyBlueprint(nextCode, "Short", defaultOwner);
+          setBlueprints([fresh, ...nonEmpty]);
+          setSelectedBpId(fresh.id);
         }
         setBlueprintsCloudHydrated(true);
       })
@@ -425,7 +448,7 @@ export function BlueprintWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, [bpHydrated, supabaseConnected, currentUser]);
+  }, [bpHydrated, supabaseConnected, currentUser, isAdmin]);
 
   useEffect(() => {
     if (!bpHydrated) return;
@@ -435,14 +458,16 @@ export function BlueprintWorkspace() {
       // ignore quota errors
     }
     if (!supabaseConnected || !blueprintsCloudHydrated) return;
+    const syncable = blueprints.filter(hasBlueprintContent);
+    if (syncable.length === 0) return;
     const timer = setTimeout(() => {
       fetch("/api/studio/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           blueprints: isAdmin
-            ? blueprints
-            : blueprints.filter((blueprint) => (blueprint.createdBy || "Yuvraj") === currentUser),
+            ? syncable
+            : syncable.filter((blueprint) => (blueprint.createdBy || "Yuvraj") === currentUser),
         }),
       }).catch(() => {});
     }, 600);
