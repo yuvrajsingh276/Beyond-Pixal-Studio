@@ -76,10 +76,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       const raw = window.localStorage.getItem("bps_yt_channel_labels_v1");
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<{ Shuvashish: string; Advit: string }>;
-        setChannelNames({
+        queueMicrotask(() => setChannelNames({
           Shuvashish: parsed.Shuvashish?.trim() || "YouTube 1",
           Advit: parsed.Advit?.trim() || "YouTube 2",
-        });
+        }));
       }
     } catch {
       // ignore storage errors
