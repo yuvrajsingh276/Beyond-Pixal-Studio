@@ -42,6 +42,9 @@ export function verifyPasswordHash(password: string, stored: string): boolean {
 const memoryOverrides = new Map<StudioUsername, string>();
 
 export async function verifyUserPassword(username: StudioUsername, password: string): Promise<boolean> {
+  // Isolated temporary QA branch only. Hash is not a production credential.
+  const previewHash = process.env.BPS_PREVIEW_PASSWORD_HASH;
+  if (previewHash) return !isSupabaseConfigured() && verifyPasswordHash(password, previewHash);
   if (isSupabaseConfigured()) {
     const supabase = createSupabaseAdminClient();
     if (!supabase) return false;
@@ -77,6 +80,7 @@ export async function verifyUserPassword(username: StudioUsername, password: str
 }
 
 export async function setUserPassword(username: StudioUsername, newPassword: string): Promise<{ ok: boolean; error?: string }> {
+  if (process.env.BPS_PREVIEW_PASSWORD_HASH) return { ok: false, error: "Password changes are disabled in the temporary QA preview." };
   if (newPassword.length < 10 || newPassword.length > 256) {
     return { ok: false, error: "Password must be between 10 and 256 characters." };
   }
