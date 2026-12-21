@@ -48,8 +48,8 @@ import {
 } from "@/components/ui/StudioUI";
 import { BorderGlow, PillNav, SpecularButton } from "@/components/reactbits";
 import { SceneEditorModal } from "./SceneEditorModal";
-
-const STORAGE_KEY = "bps_blueprints_v2";
+import { findStoryForBlueprint, mergeBlueprints, readBlueprints, writeBlueprints } from "@/lib/blueprintStorage";
+import { shiftCalendarMonth } from "@/lib/scheduling";
 
 function formatYMD(d: Date) {
   const y = d.getFullYear();
@@ -78,6 +78,8 @@ export function BlueprintWorkspace() {
   const [blueprints, setBlueprints] = useState<BlueprintStory[]>([EMPTY_BLUEPRINT_TEMPLATE]);
   const [bpHydrated, setBpHydrated] = useState(false);
   const [blueprintsCloudHydrated, setBlueprintsCloudHydrated] = useState(false);
+  const [blueprintSaveStatus, setBlueprintSaveStatus] = useState<"local" | "saving" | "saved" | "error">("local");
+  const [blueprintRetry, setBlueprintRetry] = useState(0);
   const [selectedBpId, setSelectedBpId] = useState<string>(EMPTY_BLUEPRINT_TEMPLATE.id);
 
   const [editingSceneRef, setEditingSceneRef] = useState<{
@@ -201,9 +203,10 @@ export function BlueprintWorkspace() {
 
   // Calendar Preview Modal (Mark Story Complete -> Green Open Slots)
   const [calPreviewOpen, setCalPreviewOpen] = useState(false);
-  const [previewMonth, setPreviewMonth] = useState<Date>(() => new Date(2026, 11, 1));
-  const [selectedDate, setSelectedDate] = useState("2026-12-18");
+  const [previewMonth, setPreviewMonth] = useState<Date>(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [selectedDate, setSelectedDate] = useState(() => formatYMD(new Date()));
   const [selectedTargetOwner, setSelectedTargetOwner] = useState<"Shuvashish" | "Advit">("Shuvashish");
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
   const [scheduledToast, setScheduledToast] = useState<string | null>(null);
   const [scheduledResult, setScheduledResult] = useState<{
     title: string;
@@ -218,6 +221,7 @@ export function BlueprintWorkspace() {
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiFormat, setAiFormat] = useState<VideoFormat>("Long-form");
   const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const recognitionRef = React.useRef<{ stop: () => void } | null>(null);
@@ -324,15 +328,8 @@ export function BlueprintWorkspace() {
     }
 
     const deletedId = activeBp.id;
-    const deletedTitle = activeBp.title.trim().toLowerCase();
-    const deletedCode = activeBp.code;
-
-    // Remove matching scheduled story from Dashboard/Calendar
-    const matchingStory = state.stories.find(
-      (s) =>
-        s.code === deletedCode ||
-        s.title.trim().toLowerCase() === deletedTitle
-    );
+    // Never delete another owner’s similarly named story.
+    const matchingStory = findStoryForBlueprint(state.stories, activeBp);
     if (matchingStory) {
       deleteStory(matchingStory.id);
     }
@@ -382,15 +379,16 @@ export function BlueprintWorkspace() {
     queueMicrotask(() => {
       if (cancelled) return;
       try {
-        const raw = window.localStorage.getItem(STORAGE_KEY);
-        const queryCode = new URLSearchParams(window.location.search).get("code");
+        const parsed = readBlueprints();
+        const query = new URLSearchParams(window.location.search);
+        const queryCode = query.get("code");
+        const queryBlueprint = query.get("blueprint");
         const defaultOwner = isAdmin ? "Shuvashish" : currentUser;
-        if (raw) {
-          const parsed = JSON.parse(raw) as BlueprintStory[];
+        if (parsed.length) {
           if (Array.isArray(parsed) && parsed.length > 0) {
-            const matched = queryCode
-              ? parsed.find((b) => b.code.toLowerCase() === queryCode.toLowerCase())
-              : null;
+            const allowed = parsed.filter((b) => isAdmin || (b.createdBy || "Yuvraj") === currentUser);
+            const candidates = allowed.filter((b) => queryBlueprint ? b.id === queryBlueprint : queryCode && b.code.toLowerCase() === queryCode.toLowerCase());
+            const matched = candidates.length === 1 ? candidates[0] : null;
             if (matched) {
               setBlueprints(parsed);
               setSelectedBpId(matched.id);
@@ -407,7 +405,7 @@ export function BlueprintWorkspace() {
         const fresh = createEmptyBlueprint("BP-001", "Short", defaultOwner);
         setBlueprints([fresh]);
         setSelectedBpId(fresh.id);
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify([fresh]));
+        writeBlueprints([fresh]);
       } catch {
         // ignore storage errors
       } finally {
@@ -423,20 +421,24 @@ export function BlueprintWorkspace() {
   useEffect(() => {
     if (!bpHydrated || !supabaseConnected) return;
     let cancelled = false;
-    fetch("/api/studio/sync")
+    fetch("/api/studio/sync", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { configured?: boolean; blueprints?: BlueprintStory[] | null } | null) => {
-        if (cancelled || !data?.configured || !Array.isArray(data.blueprints)) return;
-        const queryCode = new URLSearchParams(window.location.search).get("code");
+        if (cancelled) return;
+        if (!data?.configured || !Array.isArray(data.blueprints)) { setBlueprintSaveStatus("error"); return; }
+        const available = mergeBlueprints(data.blueprints, readBlueprints());
+        const query = new URLSearchParams(window.location.search);
+        const queryCode = query.get("code");
+        const queryBlueprint = query.get("blueprint");
         const defaultOwner = isAdmin ? "Shuvashish" : currentUser;
-        const matched = queryCode
-          ? data.blueprints.find((b) => b.code.toLowerCase() === queryCode.toLowerCase())
-          : null;
+        const allowed = available.filter((b) => isAdmin || (b.createdBy || "Yuvraj") === currentUser);
+        const candidates = allowed.filter((b) => queryBlueprint ? b.id === queryBlueprint : queryCode && b.code.toLowerCase() === queryCode.toLowerCase());
+        const matched = candidates.length === 1 ? candidates[0] : null;
         if (matched) {
-          setBlueprints(data.blueprints);
+          setBlueprints(available);
           setSelectedBpId(matched.id);
         } else {
-          const nonEmpty = data.blueprints.filter(hasBlueprintContent);
+          const nonEmpty = available.filter(hasBlueprintContent);
           const nextCode = `BP-${String(nonEmpty.length + 1).padStart(3, "0")}`;
           const fresh = createEmptyBlueprint(nextCode, "Short", defaultOwner);
           setBlueprints([fresh, ...nonEmpty]);
@@ -444,7 +446,7 @@ export function BlueprintWorkspace() {
         }
         setBlueprintsCloudHydrated(true);
       })
-      .catch(() => {});
+      .catch(() => { if (!cancelled) setBlueprintSaveStatus("error"); });
     return () => {
       cancelled = true;
     };
@@ -452,27 +454,33 @@ export function BlueprintWorkspace() {
 
   useEffect(() => {
     if (!bpHydrated) return;
+    let cancelled = false;
+    let localSaved = true;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(blueprints));
-    } catch {
-      // ignore quota errors
+      writeBlueprints(blueprints);
+    } catch { localSaved = false; }
+    if (!supabaseConnected || !blueprintsCloudHydrated) {
+      queueMicrotask(() => { if (!cancelled) setBlueprintSaveStatus(localSaved && !supabaseConnected ? "local" : "error"); });
+      return () => { cancelled = true; };
     }
-    if (!supabaseConnected || !blueprintsCloudHydrated) return;
     const syncable = blueprints.filter(hasBlueprintContent);
     if (syncable.length === 0) return;
+    queueMicrotask(() => { if (!cancelled) setBlueprintSaveStatus("saving"); });
     const timer = setTimeout(() => {
       fetch("/api/studio/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          blueprints: isAdmin
-            ? syncable
-            : syncable.filter((blueprint) => (blueprint.createdBy || "Yuvraj") === currentUser),
+          blueprints: isAdmin ? syncable : syncable.filter((blueprint) => (blueprint.createdBy || "Yuvraj") === currentUser),
         }),
-      }).catch(() => {});
+      }).then(async (res) => {
+        const result = await res.json();
+        if (!res.ok || !result.ok || !result.configured) throw new Error("Blueprint sync failed");
+        if (!cancelled) setBlueprintSaveStatus("saved");
+      }).catch(() => { if (!cancelled) setBlueprintSaveStatus("error"); });
     }, 600);
-    return () => clearTimeout(timer);
-  }, [blueprints, bpHydrated, supabaseConnected, blueprintsCloudHydrated, isAdmin, currentUser]);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [blueprints, bpHydrated, supabaseConnected, blueprintsCloudHydrated, isAdmin, currentUser, blueprintRetry]);
 
   const visibleBlueprints = useMemo(() => {
     const list = blueprints.filter((b) => isVisibleToViewer(b.createdBy));
@@ -523,7 +531,9 @@ export function BlueprintWorkspace() {
 
   const suggestedSlotDates = (() => {
     const set = new Set<string>();
-    const activeStories = state.stories.filter((s) => !isStoryCompleted(s.id));
+    const existing = findStoryForBlueprint(state.stories, activeBp);
+    const targetOwner = isAdmin ? selectedTargetOwner : currentUser;
+    const activeStories = state.stories.filter((s) => !isStoryCompleted(s.id) && s.id !== existing?.id && (s.createdBy || "Yuvraj") === targetOwner);
     // Shorts -> Mon(1), Wed(3), Fri(5); Long -> Sun(0), Tue(2), Thu(4), Sat(6) (never Mon/Wed/Fri)
     const preferredDays = activeBpFormat === "Short" ? [1, 3, 5] : [0, 2, 4, 6];
     const limit = activeBpFormat === "Short" ? 3 : 1;
@@ -533,7 +543,7 @@ export function BlueprintWorkspace() {
       start.setDate(d.getDate() - d.getDay());
       return formatYMD(start);
     };
-    const todayStr = formatYMD(new Date(2026, 11, 18));
+    const todayStr = formatYMD(new Date());
 
     for (const cell of previewCells) {
       if (!cell.inMonth || cell.dateStr < todayStr) continue;
@@ -564,7 +574,10 @@ export function BlueprintWorkspace() {
       return;
     }
     setScheduledResult(null);
-    const next = suggestNextSlotDate(activeBp.format);
+    setScheduleError(null);
+    const existing = findStoryForBlueprint(state.stories, activeBp);
+    if (isAdmin && (existing?.createdBy === "Shuvashish" || existing?.createdBy === "Advit")) setSelectedTargetOwner(existing.createdBy);
+    const next = existing?.uploadDate || suggestNextSlotDate(activeBp.format);
     setSelectedDate(next);
     const [y, m] = next.split("-").map(Number);
     if (y && m) setPreviewMonth(new Date(y, m - 1, 1));
@@ -576,14 +589,22 @@ export function BlueprintWorkspace() {
     if (!cleanTitle) return;
     const targetOwner = isAdmin ? selectedTargetOwner : currentUser;
 
-    const { storyId, date } = createCompletedStoryToCalendar({
+    const existing = findStoryForBlueprint(state.stories, activeBp);
+    if ((activeBp.storyId || activeBp.overallStatus === "Ready" || activeBp.overallStatus === "Completed") && !existing) {
+      setScheduleError("Could not uniquely find the scheduled story. Open its calendar details before rescheduling to avoid duplicates.");
+      return;
+    }
+    const { storyId, date, code } = createCompletedStoryToCalendar({
       title: cleanTitle,
       format: activeBp.format,
       notes: activeBp.script.fullNarration || activeBp.shortDescription || activeBp.fullConcept,
       scheduledDate: selectedDate,
       createdBy: targetOwner,
+      blueprintId: activeBp.id,
+      existingStoryId: existing?.id,
+      code: activeBp.code,
     });
-    patchBp({ overallStatus: "Ready", createdBy: targetOwner });
+    patchBp({ overallStatus: "Ready", createdBy: targetOwner, storyId, code, publishing: { ...activeBp.publishing, publishingDate: date } });
     setScheduledResult({
       title: cleanTitle,
       date,
@@ -631,6 +652,7 @@ export function BlueprintWorkspace() {
     e.preventDefault();
     if (!aiPrompt.trim() || !canEdit) return;
     setAiLoading(true);
+    setAiError(null);
     try {
       const res = await fetch("/api/ai-story", {
         method: "POST",
@@ -711,7 +733,11 @@ export function BlueprintWorkspace() {
         });
         setAiModalOpen(false);
         setAiPrompt("");
+      } else {
+        setAiError(data?.error || "Could not generate the story. Please try again.");
       }
+    } catch {
+      setAiError("Network error. Your existing story is unchanged. Please retry.");
     } finally {
       setAiLoading(false);
     }
@@ -784,6 +810,10 @@ export function BlueprintWorkspace() {
         }
       />
 
+      <div role="status" aria-live="polite" className="flex items-center gap-3 text-xs text-[var(--text-muted)]">
+        {blueprintSaveStatus === "saving" ? "Saving story…" : blueprintSaveStatus === "saved" ? "Story saved to cloud" : blueprintSaveStatus === "error" ? "Story save failed. Keep this page open and retry." : "Story stored on this device"}
+        {blueprintSaveStatus === "error" && <button type="button" className={secondaryBtnClass} onClick={() => setBlueprintRetry((n) => n + 1)}>Retry save</button>}
+      </div>
       {scheduledToast && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-[20px] border border-[#16A34A]/40 bg-[#16A34A]/10 px-4 py-3 text-xs font-semibold text-[#16A34A] dark:text-emerald-300">
           <span className="flex items-center gap-2">
@@ -1553,6 +1583,7 @@ export function BlueprintWorkspace() {
         maxWidth="max-w-xl"
       >
         <form onSubmit={handleGenerateWithAI} className="space-y-4">
+          {aiError && <p role="alert" className="text-sm text-[var(--text-primary)]">{aiError}</p>}
           <p className="text-xs text-[var(--text-muted)]">
             Apna topic ya idea likho — AI automatically upar Story Concept, left mein Pura Narration,
             right mein Visual Scenes, aur niche YouTube Title, Description & Tags fill kar dega.
@@ -1722,6 +1753,7 @@ export function BlueprintWorkspace() {
           </div>
         ) : (
         <div className="space-y-4">
+          {scheduleError && <p role="alert" className="text-sm text-[var(--text-primary)]">{scheduleError}</p>}
           {isAdmin && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#2563EB]/25 bg-[#2563EB]/6 px-4 py-2.5">
               <span className="text-xs font-bold text-[#2563EB] dark:text-[#93C5FD]">
@@ -1771,8 +1803,7 @@ export function BlueprintWorkspace() {
             <button
               type="button"
               onClick={() => {
-                const d = new Date(previewMonth);
-                d.setMonth(d.getMonth() - 1);
+                const d = shiftCalendarMonth(previewMonth, -1);
                 setPreviewMonth(d);
               }}
               className={secondaryBtnClass + " min-h-[36px] px-3"}
@@ -1785,8 +1816,7 @@ export function BlueprintWorkspace() {
             <button
               type="button"
               onClick={() => {
-                const d = new Date(previewMonth);
-                d.setMonth(d.getMonth() + 1);
+                const d = shiftCalendarMonth(previewMonth, 1);
                 setPreviewMonth(d);
               }}
               className={secondaryBtnClass + " min-h-[36px] px-3"}
