@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useStudio } from "@/context/StudioContext";
 import { getFormatTheme } from "@/lib/formatColors";
+import { deadlineItems, localDateKey } from "@/lib/productionInsights";
 import { STORY_PRODUCTION_STEPS, getProductionPercent } from "@/lib/productionSteps";
 import { Story } from "@/types/studio";
 import {
@@ -75,6 +76,10 @@ export default function OverviewPage() {
   } = useStudio();
 
   const [nowDate, setNowDate] = useState<Date>(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setNowDate(new Date()), 60000);
+    return () => window.clearInterval(id);
+  }, []);
   const [ytChannels, setYtChannels] = useState<
     Array<{
       owner: string;
@@ -84,7 +89,6 @@ export default function OverviewPage() {
   >([]);
 
   useEffect(() => {
-    setNowDate(new Date());
     fetch("/api/youtube/status?owner=ALL", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -140,6 +144,10 @@ export default function OverviewPage() {
     [visibleStories, isStoryCompleted]
   );
 
+  const alerts = deadlineItems(visibleStories, new Set(completedStories.map((story) => story.id)), localDateKey(nowDate));
+  const overdueCount = alerts.filter((item) => item.daysLeft < 0).length;
+  const reviewCount = visibleStories.filter((story) => story.videoReview?.status === "In Review" || story.videoReview?.status === "Needs Revision").length;
+
   if (!hydrated) {
     return (
       <div className="space-y-4 animate-pulse">
@@ -189,6 +197,17 @@ export default function OverviewPage() {
           </Link>
         </div>
       </div>
+
+      {((state.settings.deadlineAlerts && alerts.length > 0) || (state.settings.reviewAlerts && reviewCount > 0)) && (
+        <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div className="space-y-1">
+            <h2 className="font-heading text-base font-bold">Needs attention</h2>
+            {state.settings.deadlineAlerts && alerts.length > 0 && <p className="text-sm text-[var(--text-muted)]">{overdueCount} overdue · {alerts.length - overdueCount} due in the next 7 days</p>}
+            {state.settings.reviewAlerts && reviewCount > 0 && <p className="text-sm text-[var(--text-muted)]">{reviewCount} video reviews need attention</p>}
+          </div>
+          <Link href="/reports#deadlines" className={secondaryBtnClass}>View alerts</Link>
+        </Card>
+      )}
 
       {/* 4 KPI Cards: Panel Content | Published Views | In Production | Subscribers */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

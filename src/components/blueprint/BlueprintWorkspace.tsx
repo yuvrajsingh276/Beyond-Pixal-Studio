@@ -35,7 +35,7 @@ import {
   createEmptyScene,
 } from "@/data/blueprintSample";
 import { parseBlueprintMarkdown } from "@/lib/blueprintMarkdown";
-import { AdminViewFilter, useStudio } from "@/context/StudioContext";
+import { useStudio } from "@/context/StudioContext";
 import {
   Badge,
   Card,
@@ -46,10 +46,11 @@ import {
   primaryBtnClass,
   secondaryBtnClass,
 } from "@/components/ui/StudioUI";
-import { BorderGlow, PillNav, SpecularButton } from "@/components/reactbits";
+import { BorderGlow, SpecularButton } from "@/components/reactbits";
 import { SceneEditorModal } from "./SceneEditorModal";
-
-const STORAGE_KEY = "bps_blueprints_v2";
+import { findStoryForBlueprint, mergeBlueprints, readBlueprints, writeBlueprints } from "@/lib/blueprintStorage";
+import { shiftCalendarMonth } from "@/lib/scheduling";
+import { preferredChannelSlot } from "@/lib/productionInsights";
 
 function formatYMD(d: Date) {
   const y = d.getFullYear();
@@ -58,7 +59,32 @@ function formatYMD(d: Date) {
   return `${y}-${m}-${day}`;
 }
 
+// Retain pending edits across channel switches until the cloud acknowledges them.
+const pendingEdits = new Set<string>();
+
 export function BlueprintWorkspace() {
+  const { isAdmin, adminViewFilter, currentUser, hydrated } = useStudio();
+  const owner = isAdmin ? adminViewFilter : currentUser;
+  if (!hydrated) return null;
+  if (owner === "ALL" || owner === "Yuvraj") {
+    return <Card className="p-6">
+      <h1 className="text-xl font-bold">New Story</h1>
+      <p className="mt-2">Choose a YouTube channel in the navigation menu to start a story.</p>
+    </Card>;
+  }
+  return <ChannelEditor key={owner} channelOwner={owner} />;
+}
+
+function ChannelEditor({ channelOwner }: { channelOwner: string }) {
+  const [section, setSection] = useState("Concept");
+  const [channelLabel, setChannelLabel] = useState(channelOwner === "Advit" ? "YouTube 2" : "YouTube 1");
+  useEffect(() => {
+    try {
+      const labels = JSON.parse(localStorage.getItem("bps_yt_channel_labels_v1") || "{}");
+      const label = labels[channelOwner]?.trim();
+      if (label) queueMicrotask(() => setChannelLabel(label));
+    } catch { /* Use the same defaults as the channel menu. */ }
+  }, [channelOwner]);
   const {
     state,
     hydrated,
@@ -68,9 +94,6 @@ export function BlueprintWorkspace() {
     canEdit,
     currentUser,
     isAdmin,
-    adminViewFilter,
-    setAdminViewFilter,
-    isVisibleToViewer,
     deleteStory,
     supabaseConnected,
   } = useStudio();
@@ -78,6 +101,8 @@ export function BlueprintWorkspace() {
   const [blueprints, setBlueprints] = useState<BlueprintStory[]>([EMPTY_BLUEPRINT_TEMPLATE]);
   const [bpHydrated, setBpHydrated] = useState(false);
   const [blueprintsCloudHydrated, setBlueprintsCloudHydrated] = useState(false);
+  const [blueprintSaveStatus, setBlueprintSaveStatus] = useState<"local" | "saving" | "saved" | "error">("local");
+  const [blueprintRetry, setBlueprintRetry] = useState(0);
   const [selectedBpId, setSelectedBpId] = useState<string>(EMPTY_BLUEPRINT_TEMPLATE.id);
 
   const [editingSceneRef, setEditingSceneRef] = useState<{
@@ -109,7 +134,7 @@ export function BlueprintWorkspace() {
       const data = await res.json();
       if (data?.ok && data.source === "gemini" && data.story) {
         const g = data.story;
-        const partId = baseParsed.parts[0]?.id ?? `part-${Date.now()}`;
+        const partId = baseParsed.parts[0]?.id ?? `part-${baseParsed.id}-imported`;
         const aiScenes: BlueprintScene[] = Array.isArray(g.scenes) && g.scenes.length > 0
           ? g.scenes.map(
               (
@@ -168,7 +193,7 @@ export function BlueprintWorkspace() {
                 narration: g.fullNarration || "",
                 visualSummary: "",
                 status: "In Progress",
-                assignedPerson: currentUser,
+                assignedPerson: channelOwner,
                 productionNotes: "",
               }),
               scenes: aiScenes,
@@ -201,9 +226,9 @@ export function BlueprintWorkspace() {
 
   // Calendar Preview Modal (Mark Story Complete -> Green Open Slots)
   const [calPreviewOpen, setCalPreviewOpen] = useState(false);
-  const [previewMonth, setPreviewMonth] = useState<Date>(() => new Date(2026, 11, 1));
-  const [selectedDate, setSelectedDate] = useState("2026-12-18");
-  const [selectedTargetOwner, setSelectedTargetOwner] = useState<"Shuvashish" | "Advit">("Shuvashish");
+  const [previewMonth, setPreviewMonth] = useState<Date>(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [selectedDate, setSelectedDate] = useState(() => formatYMD(new Date()));
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
   const [scheduledToast, setScheduledToast] = useState<string | null>(null);
   const [scheduledResult, setScheduledResult] = useState<{
     title: string;
@@ -218,6 +243,7 @@ export function BlueprintWorkspace() {
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiFormat, setAiFormat] = useState<VideoFormat>("Long-form");
   const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const recognitionRef = React.useRef<{ stop: () => void } | null>(null);
@@ -324,15 +350,9 @@ export function BlueprintWorkspace() {
     }
 
     const deletedId = activeBp.id;
-    const deletedTitle = activeBp.title.trim().toLowerCase();
-    const deletedCode = activeBp.code;
-
-    // Remove matching scheduled story from Dashboard/Calendar
-    const matchingStory = state.stories.find(
-      (s) =>
-        s.code === deletedCode ||
-        s.title.trim().toLowerCase() === deletedTitle
-    );
+    pendingEdits.delete(deletedId);
+    // Never delete another owner’s similarly named story.
+    const matchingStory = findStoryForBlueprint(state.stories, activeBp);
     if (matchingStory) {
       deleteStory(matchingStory.id);
     }
@@ -347,12 +367,13 @@ export function BlueprintWorkspace() {
 
     setBlueprints((prev) => {
       const remaining = prev.filter((b) => b.id !== deletedId);
-      if (remaining.length === 0) {
-        const fresh = createEmptyBlueprint("BP-001", "Short", currentUser);
+      const next = remaining.find(b => b.createdBy === channelOwner);
+      if (!next) {
+        const fresh = createEmptyBlueprint(`BP-${String(remaining.length + 1).padStart(3, "0")}`, "Short", channelOwner);
         setSelectedBpId(fresh.id);
-        return [fresh];
+        return [fresh, ...remaining];
       }
-      setSelectedBpId(remaining[0].id);
+      setSelectedBpId(next.id);
       return remaining;
     });
     setScheduledToast(`Deleted "${activeBp.title}".`);
@@ -374,7 +395,9 @@ export function BlueprintWorkspace() {
         b.script.hook.trim() ||
         b.script.fullNarration.trim() ||
         b.publishing.videoTitle.trim() ||
-        b.publishing.description.trim()
+        b.publishing.description.trim() ||
+        b.publishing.tags?.trim() || b.alternativeTitles?.trim() ||
+        b.parts.some(part => part.scenes.some(scene => scene.visualDescription?.trim()))
     );
 
   useEffect(() => {
@@ -382,14 +405,17 @@ export function BlueprintWorkspace() {
     queueMicrotask(() => {
       if (cancelled) return;
       try {
-        const raw = window.localStorage.getItem(STORAGE_KEY);
-        const queryCode = new URLSearchParams(window.location.search).get("code");
-        const defaultOwner = isAdmin ? "Shuvashish" : currentUser;
-        if (raw) {
-          const parsed = JSON.parse(raw) as BlueprintStory[];
+        const parsed = readBlueprints();
+        const query = new URLSearchParams(window.location.search);
+        const queryCode = query.get("code");
+        const queryBlueprint = query.get("blueprint");
+        const defaultOwner = channelOwner;
+        if (parsed.length) {
           if (Array.isArray(parsed) && parsed.length > 0) {
-            const matched = queryCode
-              ? parsed.find((b) => b.code.toLowerCase() === queryCode.toLowerCase())
+            const allowed = parsed.filter((b) => b.createdBy === channelOwner);
+            const candidates = allowed.filter((b) => queryBlueprint ? b.id === queryBlueprint : queryCode && b.code.toLowerCase() === queryCode.toLowerCase());
+            const matched = candidates.length === 1 ? candidates[0] : !queryBlueprint && !queryCode
+              ? allowed.find(b => !b.storyId && b.overallStatus !== "Ready" && b.overallStatus !== "Completed" && hasBlueprintContent(b))
               : null;
             if (matched) {
               setBlueprints(parsed);
@@ -407,7 +433,7 @@ export function BlueprintWorkspace() {
         const fresh = createEmptyBlueprint("BP-001", "Short", defaultOwner);
         setBlueprints([fresh]);
         setSelectedBpId(fresh.id);
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify([fresh]));
+        writeBlueprints([fresh]);
       } catch {
         // ignore storage errors
       } finally {
@@ -417,26 +443,34 @@ export function BlueprintWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, [currentUser, isAdmin]);
+  }, [channelOwner]);
 
   // Load blueprints from Supabase when connected (single source of truth)
   useEffect(() => {
     if (!bpHydrated || !supabaseConnected) return;
     let cancelled = false;
-    fetch("/api/studio/sync")
+    fetch("/api/studio/sync", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { configured?: boolean; blueprints?: BlueprintStory[] | null } | null) => {
-        if (cancelled || !data?.configured || !Array.isArray(data.blueprints)) return;
-        const queryCode = new URLSearchParams(window.location.search).get("code");
-        const defaultOwner = isAdmin ? "Shuvashish" : currentUser;
-        const matched = queryCode
-          ? data.blueprints.find((b) => b.code.toLowerCase() === queryCode.toLowerCase())
-          : null;
+        if (cancelled) return;
+        if (!data?.configured || !Array.isArray(data.blueprints)) { setBlueprintSaveStatus("error"); return; }
+        const local = readBlueprints();
+        const unsaved = new Set(local.filter(b => pendingEdits.has(b.id)).map(b => b.id));
+        const available = mergeBlueprints(data.blueprints.filter(b => !unsaved.has(b.id)), local);
+        const query = new URLSearchParams(window.location.search);
+        const queryCode = query.get("code");
+        const queryBlueprint = query.get("blueprint");
+        const defaultOwner = channelOwner;
+        const allowed = available.filter((b) => b.createdBy === channelOwner);
+        const candidates = allowed.filter((b) => queryBlueprint ? b.id === queryBlueprint : queryCode && b.code.toLowerCase() === queryCode.toLowerCase());
+        const matched = candidates.length === 1 ? candidates[0] : !queryBlueprint && !queryCode
+              ? allowed.find(b => !b.storyId && b.overallStatus !== "Ready" && b.overallStatus !== "Completed" && hasBlueprintContent(b))
+              : null;
         if (matched) {
-          setBlueprints(data.blueprints);
+          setBlueprints(available);
           setSelectedBpId(matched.id);
         } else {
-          const nonEmpty = data.blueprints.filter(hasBlueprintContent);
+          const nonEmpty = available.filter(hasBlueprintContent);
           const nextCode = `BP-${String(nonEmpty.length + 1).padStart(3, "0")}`;
           const fresh = createEmptyBlueprint(nextCode, "Short", defaultOwner);
           setBlueprints([fresh, ...nonEmpty]);
@@ -444,53 +478,64 @@ export function BlueprintWorkspace() {
         }
         setBlueprintsCloudHydrated(true);
       })
-      .catch(() => {});
+      .catch(() => { if (!cancelled) setBlueprintSaveStatus("error"); });
     return () => {
       cancelled = true;
     };
-  }, [bpHydrated, supabaseConnected, currentUser, isAdmin]);
+  }, [bpHydrated, supabaseConnected, channelOwner]);
 
   useEffect(() => {
     if (!bpHydrated) return;
+    let cancelled = false;
+    let localSaved = true;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(blueprints));
-    } catch {
-      // ignore quota errors
+      writeBlueprints(blueprints);
+    } catch { localSaved = false; }
+    if (!supabaseConnected || !blueprintsCloudHydrated) {
+      queueMicrotask(() => { if (!cancelled) setBlueprintSaveStatus(localSaved && !supabaseConnected ? "local" : "error"); });
+      return () => { cancelled = true; };
     }
-    if (!supabaseConnected || !blueprintsCloudHydrated) return;
-    const syncable = blueprints.filter(hasBlueprintContent);
+    const syncable = blueprints.filter(b => hasBlueprintContent(b) &&
+      (b.createdBy === channelOwner || (isAdmin && pendingEdits.has(b.id))));
     if (syncable.length === 0) return;
+    queueMicrotask(() => { if (!cancelled) setBlueprintSaveStatus("saving"); });
     const timer = setTimeout(() => {
       fetch("/api/studio/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          blueprints: isAdmin
-            ? syncable
-            : syncable.filter((blueprint) => (blueprint.createdBy || "Yuvraj") === currentUser),
+          blueprints: isAdmin ? syncable : syncable.filter((blueprint) => (blueprint.createdBy || "Yuvraj") === currentUser),
         }),
-      }).catch(() => {});
+      }).then(async (res) => {
+        const result = await res.json();
+        if (!res.ok || !result.ok || !result.configured) throw new Error("Blueprint sync failed");
+        if (!cancelled) {
+          syncable.forEach(b => pendingEdits.delete(b.id));
+          setBlueprintSaveStatus("saved");
+        }
+      }).catch(() => { if (!cancelled) setBlueprintSaveStatus("error"); });
     }, 600);
-    return () => clearTimeout(timer);
-  }, [blueprints, bpHydrated, supabaseConnected, blueprintsCloudHydrated, isAdmin, currentUser]);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [blueprints, bpHydrated, supabaseConnected, blueprintsCloudHydrated, isAdmin, currentUser, blueprintRetry, channelOwner]);
 
   const visibleBlueprints = useMemo(() => {
-    const list = blueprints.filter((b) => isVisibleToViewer(b.createdBy));
-    return list.length > 0 ? list : [{ ...EMPTY_BLUEPRINT_TEMPLATE, createdBy: currentUser }];
-  }, [blueprints, isVisibleToViewer, currentUser]);
+    const list = blueprints.filter(b => b.createdBy === channelOwner);
+    return list.length > 0 ? list : [{ ...EMPTY_BLUEPRINT_TEMPLATE, createdBy: channelOwner }];
+  }, [blueprints, channelOwner]);
 
   const activeBp = visibleBlueprints.find((b) => b.id === selectedBpId) ?? visibleBlueprints[0];
   const activeBpFormat = activeBp.format;
 
   const patchBp = (partial: Partial<BlueprintStory>) => {
     if (!canEdit || !activeBp) return;
+    pendingEdits.add(activeBp.id);
     const today = new Date().toISOString().slice(0, 10);
     setBlueprints((prev) => {
       const exists = prev.some((b) => b.id === activeBp.id);
-      const base = exists ? prev : [{ ...activeBp, createdBy: currentUser }, ...prev];
+      const base = exists ? prev : [{ ...activeBp, createdBy: channelOwner }, ...prev];
       return base.map((b) =>
         b.id === activeBp.id
-          ? { ...b, ...partial, createdBy: b.createdBy || currentUser, updatedAt: today }
+          ? { ...b, ...partial, createdBy: b.createdBy || channelOwner, updatedAt: today }
           : b
       );
     });
@@ -522,49 +567,26 @@ export function BlueprintWorkspace() {
   }, [previewMonth]);
 
   const suggestedSlotDates = (() => {
-    const set = new Set<string>();
-    const activeStories = state.stories.filter((s) => !isStoryCompleted(s.id));
-    // Shorts -> Mon(1), Wed(3), Fri(5); Long -> Sun(0), Tue(2), Thu(4), Sat(6) (never Mon/Wed/Fri)
-    const preferredDays = activeBpFormat === "Short" ? [1, 3, 5] : [0, 2, 4, 6];
-    const limit = activeBpFormat === "Short" ? 3 : 1;
-
-    const getWeekKey = (d: Date) => {
-      const start = new Date(d);
-      start.setDate(d.getDate() - d.getDay());
-      return formatYMD(start);
-    };
-    const todayStr = formatYMD(new Date(2026, 11, 18));
-
-    for (const cell of previewCells) {
-      if (!cell.inMonth || cell.dateStr < todayStr) continue;
-      const [y, m, d] = cell.dateStr.split("-").map(Number);
-      const dt = new Date(y, m - 1, d);
-      if (!preferredDays.includes(dt.getDay())) continue;
-
-      const wk = getWeekKey(dt);
-      const sameInWeek = activeStories.filter((s) => {
-        if (s.format !== activeBpFormat || !s.uploadDate) return false;
-        const [sy, sm, sd] = s.uploadDate.split("-").map(Number);
-        return getWeekKey(new Date(sy, sm - 1, sd)) === wk;
-      });
-
-      if (sameInWeek.length < limit && !sameInWeek.some((s) => s.uploadDate === cell.dateStr)) {
-        set.add(cell.dateStr);
-      }
-    }
-    set.add(selectedDate);
-    return set;
+    const existing = findStoryForBlueprint(state.stories, activeBp);
+    const targetOwner = channelOwner;
+    const todayStr = formatYMD(new Date());
+    return new Set(previewCells.filter((cell) => cell.inMonth && cell.dateStr >= todayStr &&
+      preferredChannelSlot(state.stories, cell.dateStr, activeBpFormat, targetOwner, existing?.id)).map((cell) => cell.dateStr));
   })();
 
   const openMarkCompleteCalendar = () => {
     if (!activeBp.title.trim()) {
       setScheduledToast("Please enter a Story Title before scheduling.");
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      setSection("Concept");
+      requestAnimationFrame(() => document.getElementById("story-title")?.focus());
       setTimeout(() => setScheduledToast(null), 4000);
       return;
     }
     setScheduledResult(null);
-    const next = suggestNextSlotDate(activeBp.format);
+    setScheduleError(null);
+    const existing = findStoryForBlueprint(state.stories, activeBp);
+    const owner = channelOwner;
+    const next = existing?.uploadDate || suggestNextSlotDate(activeBp.format, undefined, owner, existing?.id);
     setSelectedDate(next);
     const [y, m] = next.split("-").map(Number);
     if (y && m) setPreviewMonth(new Date(y, m - 1, 1));
@@ -574,16 +596,24 @@ export function BlueprintWorkspace() {
   const confirmScheduleToCalendar = () => {
     const cleanTitle = activeBp.title.trim();
     if (!cleanTitle) return;
-    const targetOwner = isAdmin ? selectedTargetOwner : currentUser;
+    const targetOwner = channelOwner;
 
-    const { storyId, date } = createCompletedStoryToCalendar({
+    const existing = findStoryForBlueprint(state.stories, activeBp);
+    if ((activeBp.storyId || activeBp.overallStatus === "Ready" || activeBp.overallStatus === "Completed") && !existing) {
+      setScheduleError("Could not uniquely find the scheduled story. Open its calendar details before rescheduling to avoid duplicates.");
+      return;
+    }
+    const { storyId, date, code } = createCompletedStoryToCalendar({
       title: cleanTitle,
       format: activeBp.format,
       notes: activeBp.script.fullNarration || activeBp.shortDescription || activeBp.fullConcept,
       scheduledDate: selectedDate,
       createdBy: targetOwner,
+      blueprintId: activeBp.id,
+      existingStoryId: existing?.id,
+      code: activeBp.code,
     });
-    patchBp({ overallStatus: "Ready", createdBy: targetOwner });
+    patchBp({ overallStatus: "Ready", createdBy: targetOwner, storyId, code, publishing: { ...activeBp.publishing, publishingDate: date } });
     setScheduledResult({
       title: cleanTitle,
       date,
@@ -592,7 +622,7 @@ export function BlueprintWorkspace() {
       storyId,
     });
     setScheduledToast(
-      `"${cleanTitle}" scheduled on ${date} in ${targetOwner}'s Calendar (${activeBp.format})!`
+      `"${cleanTitle}" scheduled on ${date} in ${channelLabel} Calendar (${activeBp.format})!`
     );
   };
 
@@ -631,6 +661,7 @@ export function BlueprintWorkspace() {
     e.preventDefault();
     if (!aiPrompt.trim() || !canEdit) return;
     setAiLoading(true);
+    setAiError(null);
     try {
       const res = await fetch("/api/ai-story", {
         method: "POST",
@@ -640,7 +671,7 @@ export function BlueprintWorkspace() {
       const data = await res.json();
       if (data?.ok && data.story) {
         const gen = data.story;
-        const partId = activeBp.parts[0]?.id ?? `part-${Date.now()}`;
+        const partId = activeBp.parts[0]?.id ?? `part-${activeBp.id}-generated`;
         const newScenes: BlueprintScene[] = (gen.scenes || []).map(
           (
             sc: {
@@ -693,7 +724,7 @@ export function BlueprintWorkspace() {
                 narration: gen.fullNarration,
                 visualSummary: "",
                 status: "In Progress",
-                assignedPerson: "Yuvraj",
+                assignedPerson: channelOwner,
                 productionNotes: "",
               }),
               scenes: newScenes,
@@ -711,7 +742,11 @@ export function BlueprintWorkspace() {
         });
         setAiModalOpen(false);
         setAiPrompt("");
+      } else {
+        setAiError(data?.error || "Could not generate the story. Please try again.");
       }
+    } catch {
+      setAiError("Network error. Your existing story is unchanged. Please retry.");
     } finally {
       setAiLoading(false);
     }
@@ -728,13 +763,22 @@ export function BlueprintWorkspace() {
 
   const formatTheme = getFormatTheme(activeBp.format);
   const isShortFormat = formatTheme.isShort;
-
+  const steps = [
+    { name: "Concept", done: Boolean(activeBp.title.trim()) },
+    { name: "Script", done: Boolean(activeBp.script.fullNarration.trim()) },
+    { name: "Scenes", done: activeBp.parts.some(p => p.scenes.some(s => s.visualDescription?.trim())) },
+    { name: "YouTube", done: Boolean(activeBp.publishing.videoTitle.trim() && activeBp.publishing.description.trim()) },
+  ];
+  const panel = (name: string) => ({
+    id: "editor-" + name,
+    className: "scroll-mt-24 min-w-0 lg:col-span-6 " + (section === name ? "block" : "hidden lg:block"),
+  });
   return (
     <div className="space-y-6">
       {/* Top Header */}
       <PageHeader
         title="New Story"
-        subtitle="Top: Story Concept · Left: Full Narration · Right: Visuals & Scenes · Bottom: YouTube Details."
+        subtitle={`${channelLabel} · ${activeBp.code}`}
         actions={
           <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:w-auto sm:flex-wrap sm:items-center">
             {canEdit && (
@@ -753,14 +797,11 @@ export function BlueprintWorkspace() {
               <button
                 onClick={() => {
                   const code = `BP-${String(blueprints.length + 1).padStart(3, "0")}`;
-                  const defaultOwner = isAdmin
-                    ? adminViewFilter === "Advit" || adminViewFilter === "Shuvashish"
-                      ? adminViewFilter
-                      : "Shuvashish"
-                    : currentUser;
+                  const defaultOwner = channelOwner;
                   const created = createEmptyBlueprint(code, "Short", defaultOwner);
                   setBlueprints((prev) => [created, ...prev]);
                   setSelectedBpId(created.id);
+                  setSection("Concept");
                 }}
                 className={secondaryBtnClass + " justify-center min-h-[44px] px-4 text-xs sm:text-sm whitespace-nowrap"}
               >
@@ -784,6 +825,10 @@ export function BlueprintWorkspace() {
         }
       />
 
+      <div role="status" aria-live="polite" className="flex items-center gap-3 text-xs text-[var(--text-muted)]">
+        {blueprintSaveStatus === "saving" ? "Saving story…" : blueprintSaveStatus === "saved" ? "Story saved to cloud" : blueprintSaveStatus === "error" ? "Story save failed. Keep this page open and retry." : "Story stored on this device"}
+        {blueprintSaveStatus === "error" && <button type="button" className={secondaryBtnClass} onClick={() => setBlueprintRetry((n) => n + 1)}>Retry save</button>}
+      </div>
       {scheduledToast && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-[20px] border border-[#16A34A]/40 bg-[#16A34A]/10 px-4 py-3 text-xs font-semibold text-[#16A34A] dark:text-emerald-300">
           <span className="flex items-center gap-2">
@@ -796,48 +841,33 @@ export function BlueprintWorkspace() {
         </div>
       )}
 
-      {/* Admin Only: Switch View Between All Team, Yuvraj, Shuvashish, and Advit */}
-      {isAdmin && (
-        <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between rounded-[20px] border border-[#2563EB]/25 bg-[#2563EB]/6 px-4 py-2.5">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#2563EB] dark:text-[#93C5FD] shrink-0">
-            Admin View
-          </span>
-          <PillNav
-            activeKey={adminViewFilter === "ALL" ? "Yuvraj" : adminViewFilter}
-            onSelect={(k) => setAdminViewFilter(k as AdminViewFilter)}
-            items={[
-              { key: "Yuvraj", label: "Yuvraj" },
-              { key: "Shuvashish", label: "Shuvashish" },
-              { key: "Advit", label: "Advit" },
-            ]}
-          />
+      <nav aria-label="Story sections" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm font-semibold">{steps.filter(step => step.done).length} of 4 sections filled</span>
+          {visibleBlueprints.length > 1 && (
+            <select aria-label="Open story in this channel" className={inputClass + " max-w-full sm:max-w-xs"}
+              value={activeBp.id} onChange={e => { setSelectedBpId(e.target.value); setSection("Concept"); }}>
+              {visibleBlueprints.map(b => <option key={b.id} value={b.id}>{b.code} · {b.title || "Untitled"}</option>)}
+            </select>
+          )}
         </div>
-      )}
-
-      {/* 3-Step Guided Flow Indicator */}
-      <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-3">
-        {[
-          ["1. Story & Narration", "Concept + Hinglish script"],
-          ["2. Visuals & Scenes", "3D scenes + 8-tab editor"],
-          ["3. YouTube & Schedule", "Title, tags + Mark Complete"],
-        ].map(([stepTitle, stepSub], i) => (
-          <div
-            key={stepTitle}
-            className="flex flex-col justify-center min-h-[54px] rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-2.5"
-          >
-            <div className="font-heading font-bold text-[var(--text-primary)] flex items-center gap-2">
-              <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-bold ${formatTheme.stepBadgeClass}`}>
-                {i + 1}
-              </span>
-              <span className="truncate">{stepTitle.replace(/^\d+\.\s*/, "")}</span>
-            </div>
-            <div className="mt-0.5 pl-7 truncate text-[11px] text-[var(--text-muted)]">
-              {stepSub}
-            </div>
-          </div>
-        ))}
-      </div>
-
+        <div className="grid grid-cols-4 gap-1 sm:gap-2">
+          {steps.map(({ name, done }, index) => (
+            <button key={name} type="button" aria-controls={"editor-" + name}
+              aria-current={section === name ? "step" : undefined}
+              onClick={() => {
+                setSection(name);
+                if (window.matchMedia("(min-width: 1024px)").matches)
+                  requestAnimationFrame(() => document.getElementById("editor-" + name)?.scrollIntoView({ block: "start" }));
+              }}
+              className={`flex min-h-14 flex-col sm:flex-row items-center justify-center gap-1 rounded-xl border text-xs sm:text-sm font-semibold focus-visible:outline-2 focus-visible:outline-blue-500 ${section === name ? "bg-blue-700 text-white border-blue-700" : "bg-[var(--bg-card)] border-[var(--border-card)] hover:border-blue-500"}`}>
+              {done ? <CheckCircle2 aria-label="Filled" className="size-4" /> : <span aria-hidden="true">{index + 1}</span>}
+              {name}
+            </button>
+          ))}
+        </div>
+      </nav>
+      <section {...panel("Concept")}>
       {/* 1. STORY CONCEPT (Category & Target Audience removed per user request) */}
       <BorderGlow>
         <Card className={`p-4 sm:p-6 space-y-4 transition-colors ${formatTheme.softCardClass}`}>
@@ -937,8 +967,8 @@ export function BlueprintWorkspace() {
           </div>
 
           <div>
-            <label className={labelClass}>Story Title</label>
-            <input
+            <label htmlFor="story-title" className={labelClass}>Story Title</label>
+            <input id="story-title"
               className={inputClass + " min-h-[44px] font-heading font-semibold"}
               disabled={!canEdit}
               placeholder="Enter story title..."
@@ -947,34 +977,10 @@ export function BlueprintWorkspace() {
             />
           </div>
 
-          {isAdmin && (
-            <div>
-              <label className={labelClass}>Select Story Calendar (Shuvashish / Advit)</label>
-              <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border-card)] bg-[var(--bg-elevated)] p-1">
-                {(["Shuvashish", "Advit"] as const).map((member) => {
-                  const selected = selectedTargetOwner === member;
-                  return (
-                    <button
-                      key={member}
-                      type="button"
-                      onClick={() => setSelectedTargetOwner(member)}
-                      className={`min-h-[36px] rounded-full px-4 text-xs font-bold transition ${
-                        selected
-                          ? "bg-[#2563EB] text-white shadow-sm"
-                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                      }`}
-                    >
-                      {member}&apos;s Calendar
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
 
           <div>
-            <label className={labelClass}>Story Concept / Summary</label>
-            <textarea
+            <label htmlFor="story-summary" className={labelClass}>Story Concept / Summary</label>
+            <textarea id="story-summary"
               rows={3}
               disabled={!canEdit}
               className={inputClass + " min-h-[88px] leading-relaxed"}
@@ -987,10 +993,11 @@ export function BlueprintWorkspace() {
           </div>
         </Card>
       </BorderGlow>
+      </section>
 
       {/* 2. SPLIT WORKSPACE: EK TARAF PURA NARRATION | EK TARAF VISUAL KYA-KYA AAYEGA */}
       <div className="grid gap-5 lg:grid-cols-12 items-start">
-        {/* LEFT: PURA NARRATION */}
+        <section {...panel("Script")}>
         <Card className="p-5 sm:p-6 space-y-4 lg:col-span-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -1020,8 +1027,8 @@ export function BlueprintWorkspace() {
           </div>
 
           <div>
-            <label className={labelClass}>Hook (Opening Line)</label>
-            <textarea
+            <label htmlFor="story-hook" className={labelClass}>Hook (Opening Line)</label>
+            <textarea id="story-hook"
               rows={2}
               disabled={!canEdit}
               className={inputClass + " min-h-[64px]"}
@@ -1033,8 +1040,8 @@ export function BlueprintWorkspace() {
           </div>
 
           <div>
-            <label className={labelClass}>Full Narration Script (Hinglish / Hindi / English)</label>
-            <textarea
+            <label htmlFor="story-script" className={labelClass}>Full Narration Script (Hinglish / Hindi / English)</label>
+            <textarea id="story-script"
               rows={14}
               disabled={!canEdit}
               className={inputClass + " min-h-[340px] leading-relaxed"}
@@ -1046,8 +1053,9 @@ export function BlueprintWorkspace() {
             />
           </div>
         </Card>
+        </section>
 
-        {/* RIGHT: VISUAL KYA-KYA AAYEGA */}
+        <section {...panel("Scenes")}>
         <Card className="p-5 sm:p-6 space-y-4 lg:col-span-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -1135,9 +1143,10 @@ export function BlueprintWorkspace() {
             ))}
           </div>
         </Card>
+        </section>
       </div>
 
-      {/* 3. USKE NICHE: YOUTUBE PUBLISHING DETAILS (Title, Description, Tags & Related) */}
+      <section {...panel("YouTube")}>
       <Card className="p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-card)] pb-3">
           <div className="flex items-center gap-2">
@@ -1370,6 +1379,7 @@ export function BlueprintWorkspace() {
           </div>
         </div>
       </Card>
+      </section>
 
       {/* Bottom Action: Delete Story + Mark Story Complete */}
       {canEdit && (
@@ -1395,7 +1405,7 @@ export function BlueprintWorkspace() {
             )}
             <SpecularButton onClick={openMarkCompleteCalendar}>
               <CalendarDays className="h-4 w-4" />
-              {activeBp.overallStatus === "Ready" ? "Reschedule Date" : "Mark Story Complete"}
+              {activeBp.overallStatus === "Ready" ? "Reschedule Date" : "Review & Schedule"}
             </SpecularButton>
           </div>
         </div>
@@ -1528,7 +1538,8 @@ export function BlueprintWorkspace() {
                 </button>
                 <button
                   onClick={() => {
-                    const tagged = { ...parsedPreview, createdBy: currentUser };
+                    const tagged = { ...parsedPreview, createdBy: channelOwner };
+                    pendingEdits.add(tagged.id);
                     setBlueprints((prev) => [tagged, ...prev]);
                     setSelectedBpId(tagged.id);
                     setImportOpen(false);
@@ -1553,6 +1564,7 @@ export function BlueprintWorkspace() {
         maxWidth="max-w-xl"
       >
         <form onSubmit={handleGenerateWithAI} className="space-y-4">
+          {aiError && <p role="alert" className="text-sm text-[var(--text-primary)]">{aiError}</p>}
           <p className="text-xs text-[var(--text-muted)]">
             Apna topic ya idea likho — AI automatically upar Story Concept, left mein Pura Narration,
             right mein Visual Scenes, aur niche YouTube Title, Description & Tags fill kar dega.
@@ -1672,7 +1684,7 @@ export function BlueprintWorkspace() {
                 Scheduled on{" "}
                 <strong className="font-mono text-[#16A34A]">{scheduledResult.date}</strong>{" "}
                 in{" "}
-                <strong className="text-[#2563EB]">{scheduledResult.owner}&apos;s Calendar</strong>{" "}
+                <strong className="text-[#2563EB]">{channelLabel} Calendar</strong>{" "}
                 ({scheduledResult.format === "Short" ? "Short Video" : "Long Video"}).
               </p>
             </div>
@@ -1705,10 +1717,11 @@ export function BlueprintWorkspace() {
                   const created = createEmptyBlueprint(
                     code,
                     activeBp.format,
-                    isAdmin ? selectedTargetOwner : currentUser
+                    channelOwner
                   );
                   setBlueprints((prev) => [created, ...prev]);
                   setSelectedBpId(created.id);
+                  setSection("Concept");
                   setCalPreviewOpen(false);
                   setScheduledResult(null);
                   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1722,38 +1735,13 @@ export function BlueprintWorkspace() {
           </div>
         ) : (
         <div className="space-y-4">
-          {isAdmin && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#2563EB]/25 bg-[#2563EB]/6 px-4 py-2.5">
-              <span className="text-xs font-bold text-[#2563EB] dark:text-[#93C5FD]">
-                Select Story Calendar:
-              </span>
-              <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border-card)] bg-[var(--bg-card)] p-1">
-                {(["Shuvashish", "Advit"] as const).map((member) => {
-                  const selected = selectedTargetOwner === member;
-                  return (
-                    <button
-                      key={member}
-                      type="button"
-                      onClick={() => setSelectedTargetOwner(member)}
-                      className={`min-h-[34px] rounded-full px-3.5 text-xs font-bold transition ${
-                        selected
-                          ? "bg-[#2563EB] text-white shadow-sm"
-                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                      }`}
-                    >
-                      {member}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          {scheduleError && <p role="alert" className="text-sm text-[var(--text-primary)]">{scheduleError}</p>}
 
           <div className="rounded-2xl border border-[#16A34A]/35 bg-[#16A34A]/10 p-3.5 text-xs space-y-1">
             <div className="font-semibold text-[var(--text-primary)]">
               Is tareek ko schedule ho raha hai{" "}
               <span className="text-[#2563EB] dark:text-[#93C5FD] font-bold">
-                ({isAdmin ? selectedTargetOwner : currentUser}&apos;s Calendar)
+                ({channelLabel} Calendar)
               </span>
               :{" "}
               <span className="font-mono text-sm font-bold text-[#16A34A] dark:text-emerald-300">
@@ -1771,8 +1759,7 @@ export function BlueprintWorkspace() {
             <button
               type="button"
               onClick={() => {
-                const d = new Date(previewMonth);
-                d.setMonth(d.getMonth() - 1);
+                const d = shiftCalendarMonth(previewMonth, -1);
                 setPreviewMonth(d);
               }}
               className={secondaryBtnClass + " min-h-[36px] px-3"}
@@ -1785,8 +1772,7 @@ export function BlueprintWorkspace() {
             <button
               type="button"
               onClick={() => {
-                const d = new Date(previewMonth);
-                d.setMonth(d.getMonth() + 1);
+                const d = shiftCalendarMonth(previewMonth, 1);
                 setPreviewMonth(d);
               }}
               className={secondaryBtnClass + " min-h-[36px] px-3"}
@@ -1807,11 +1793,11 @@ export function BlueprintWorkspace() {
             {previewCells.map((cell) => {
               const isSelected = cell.dateStr === selectedDate;
               const isSuggestedSlot = suggestedSlotDates.has(cell.dateStr);
-              const targetCalOwner = isAdmin ? selectedTargetOwner : currentUser;
+              const targetCalOwner = channelOwner;
               const existing = state.stories.filter(
                 (s) =>
                   s.uploadDate === cell.dateStr &&
-                  (s.createdBy || "Shuvashish") === targetCalOwner
+                  (s.createdBy || "Yuvraj") === targetCalOwner
               );
               const hasLong = existing.some(
                 (s) => !isStoryCompleted(s.id) && s.format === "Long-form"
@@ -1880,7 +1866,7 @@ export function BlueprintWorkspace() {
               <button
                 type="button"
                 onClick={() => {
-                  const nextDate = suggestNextSlotDate(activeBp.format, selectedDate);
+                  const nextDate = suggestNextSlotDate(activeBp.format, selectedDate, channelOwner, findStoryForBlueprint(state.stories, activeBp)?.id);
                   setSelectedDate(nextDate);
                   const [ny, nm] = nextDate.split("-").map(Number);
                   if (ny && nm) setPreviewMonth(new Date(ny, nm - 1, 1));

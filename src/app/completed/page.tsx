@@ -57,7 +57,7 @@ export default function CompletedPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Complete Video"
+        title="Completed Videos"
         subtitle="Archive of finished and uploaded videos. Open any video to review its full script and scenes."
         actions={
           <Link href="/" className={secondaryBtnClass}>
@@ -74,10 +74,10 @@ export default function CompletedPage() {
             Admin View
           </span>
           <PillNav
-            activeKey={adminViewFilter === "ALL" ? "Yuvraj" : adminViewFilter}
+            activeKey={adminViewFilter === "Yuvraj" ? "ALL" : adminViewFilter}
             onSelect={(k) => setAdminViewFilter(k as AdminViewFilter)}
             items={[
-              { key: "Yuvraj", label: "Yuvraj" },
+              { key: "ALL", label: "All Channels" },
               { key: "Shuvashish", label: "Shuvashish" },
               { key: "Advit", label: "Advit" },
             ]}
@@ -86,7 +86,7 @@ export default function CompletedPage() {
       )}
 
       {/* Summary KPI Strip */}
-      <div className="grid grid-cols-3 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
         <SpotlightCard className="p-4">
           <div className="text-xs font-medium text-[var(--text-muted)]">Total Completed</div>
           <div className="mt-1 font-heading text-2xl font-bold text-[#16A34A] dark:text-emerald-400">

@@ -78,9 +78,10 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => {
-    if (activeTab === "integrations") {
-      loadIntegrations();
-    }
+    if (activeTab !== "integrations") return;
+    let cancelled = false;
+    queueMicrotask(() => { if (!cancelled) void loadIntegrations(); });
+    return () => { cancelled = true; };
   }, [activeTab, loadIntegrations]);
 
   const handleDisconnectYoutube = async (owner: string) => {
@@ -98,14 +99,15 @@ export default function SettingsPage() {
   const [pwFeedback, setPwFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
 
   const effectiveTarget = isAdmin ? targetUser : currentUser;
+  const requiresCurrentPassword = !isAdmin || effectiveTarget === currentUser;
 
   const handlePasswordSubmit = async (action: "change" | "reset") => {
     setPwFeedback(null);
-    if (action === "change" && newPassword.trim().length < 6) {
-      setPwFeedback({ ok: false, msg: "New password must be at least 6 characters." });
+    if (action === "change" && (newPassword.length < 10 || newPassword.length > 256)) {
+      setPwFeedback({ ok: false, msg: "New password must be between 10 and 256 characters." });
       return;
     }
-    if (action === "change" && !isAdmin && !currentPassword) {
+    if (action === "change" && requiresCurrentPassword && !currentPassword) {
       setPwFeedback({ ok: false, msg: "Please enter your current password." });
       return;
     }
@@ -117,7 +119,7 @@ export default function SettingsPage() {
         body: JSON.stringify({
           action,
           targetUser: effectiveTarget,
-          currentPassword: isAdmin ? undefined : currentPassword,
+          currentPassword: requiresCurrentPassword ? currentPassword : undefined,
           newPassword: action === "change" ? newPassword : newPassword || undefined,
         }),
       });
@@ -335,7 +337,7 @@ export default function SettingsPage() {
         <p className="text-xs text-[var(--text-muted)]">
           {isAdmin
             ? "As Admin (Yuvraj), you can change or reset passwords for Yuvraj, Shuvashish, and Advit."
-            : `You are signed in as ${currentUser}. You can only change or reset your own password.`}
+            : `You are signed in as ${currentUser}. You can change your own password. Contact the admin for a reset.`}
         </p>
 
         {isAdmin && (
@@ -346,11 +348,14 @@ export default function SettingsPage() {
                 <button
                   key={u}
                   type="button"
+                  aria-pressed={effectiveTarget === u}
                   onClick={() => {
                     setTargetUser(u);
+                    setCurrentPassword("");
+                    setNewPassword("");
                     setPwFeedback(null);
                   }}
-                  className={`min-h-[38px] rounded-full border px-4 text-xs font-bold transition ${
+                  className={`min-h-11 rounded-full border px-4 text-xs font-bold transition ${
                     effectiveTarget === u
                       ? "border-[#2563EB] bg-[#2563EB] text-white shadow-sm shadow-[#2563EB]/25"
                       : "border-[var(--border-card)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -363,12 +368,14 @@ export default function SettingsPage() {
           </div>
         )}
 
-        <div className={`grid gap-3 ${isAdmin ? "sm:grid-cols-1" : "sm:grid-cols-2"}`}>
-          {!isAdmin && (
+        <div className={`grid gap-3 ${requiresCurrentPassword ? "sm:grid-cols-2" : "sm:grid-cols-1"}`}>
+          {requiresCurrentPassword && (
             <div>
-              <label className={labelClass}>Current Password</label>
+              <label htmlFor="current-account-password" className={labelClass}>Current Password</label>
               <input
+                id="current-account-password"
                 type="password"
+                autoComplete="current-password"
                 className={inputClass}
                 placeholder="Enter current password"
                 value={currentPassword}
@@ -377,11 +384,15 @@ export default function SettingsPage() {
             </div>
           )}
           <div>
-            <label className={labelClass}>
-              New Password for {effectiveTarget} (min 6 characters)
+            <label htmlFor="new-account-password" className={labelClass}>
+              New Password for {effectiveTarget} (10–256 characters)
             </label>
             <input
+              id="new-account-password"
               type="password"
+              autoComplete="new-password"
+              minLength={10}
+              maxLength={256}
               className={inputClass}
               placeholder="Enter new password"
               value={newPassword}
@@ -391,7 +402,7 @@ export default function SettingsPage() {
         </div>
 
         {pwFeedback && (
-          <div
+          <div role={pwFeedback.ok ? "status" : "alert"}
             className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
               pwFeedback.ok
                 ? "border-[#16A34A]/40 bg-[#16A34A]/10 text-[#16A34A] dark:text-emerald-300"
@@ -412,7 +423,7 @@ export default function SettingsPage() {
             <KeyRound className="h-4 w-4" />
             {pwLoading ? "Saving..." : `Change ${effectiveTarget}'s Password`}
           </button>
-          <button
+          {isAdmin && <button
             type="button"
             disabled={pwLoading}
             onClick={() => {
@@ -428,7 +439,7 @@ export default function SettingsPage() {
           >
             <RotateCcw className="h-4 w-4" />
             Reset to Default
-          </button>
+          </button>}
         </div>
       </Card>
 

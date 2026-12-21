@@ -25,6 +25,7 @@ import { useStudio } from "@/context/StudioContext";
 import { FORMAT_COLOR_THEMES, getFormatTheme } from "@/lib/formatColors";
 import { scoreYouTubeSeo } from "@/lib/youtubeSeo";
 import { BlueprintStory } from "@/types/blueprint";
+import { findBlueprintForStory, readBlueprints } from "@/lib/blueprintStorage";
 import { VideoFormat } from "@/types/studio";
 import {
   Badge,
@@ -294,8 +295,7 @@ export default function YouTubeAnalysisPage() {
       let bps: BlueprintStory[] = [];
       if (typeof window !== "undefined") {
         try {
-          const raw = window.localStorage.getItem("bps_blueprints_v1");
-          if (raw) bps = JSON.parse(raw) as BlueprintStory[];
+          bps = readBlueprints();
         } catch {
           // ignore
         }
@@ -305,11 +305,7 @@ export default function YouTubeAnalysisPage() {
         (s) => s.createdBy === activeChannelOwner || (!s.createdBy && activeChannelOwner === "Shuvashish")
       );
       cards = visibleStories.map((st) => {
-        const bp = bps.find(
-          (b) =>
-            b.code === st.code ||
-            b.title.trim().toLowerCase() === st.title.trim().toLowerCase()
-        );
+        const bp = findBlueprintForStory(bps, st);
         const title = bp?.publishing.videoTitle || st.title;
         const description = bp?.publishing.description || st.logline || "";
         const tags = (bp?.publishing.tags || "")

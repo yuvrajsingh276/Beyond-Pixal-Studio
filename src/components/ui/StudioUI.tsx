@@ -5,13 +5,16 @@ import { HardDrive, FlaskConical, X } from "lucide-react";
 
 export function Card({
   children,
+  id,
   className = "",
 }: {
   children: React.ReactNode;
+  id?: string;
   className?: string;
 }) {
   return (
     <div
+      id={id}
       className={`rounded-[20px] border border-[var(--border-card)] bg-[var(--bg-card)] shadow-sm transition-colors ${className}`}
     >
       {children}
@@ -118,25 +121,39 @@ export function Modal({
   children: React.ReactNode;
   maxWidth?: string;
 }) {
+  const dialogRef = React.useRef<HTMLDialogElement>(null);
+  const titleId = React.useId();
+  React.useEffect(() => {
+    if (!open) return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+      if (opener?.isConnected) opener.focus();
+    };
+  }, [open]);
+
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4">
-      <div
-        className={`flex max-h-[92vh] w-full flex-col rounded-t-[20px] border border-[var(--border-card)] bg-[var(--bg-card)] shadow-2xl sm:rounded-[20px] ${maxWidth}`}
-      >
+    <dialog ref={dialogRef} aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); onClose(); }}
+      className={`fixed inset-x-0 bottom-0 top-auto m-0 mx-auto max-h-[92dvh] w-full overflow-hidden rounded-t-[20px] border border-[var(--border-card)] bg-[var(--bg-card)] text-[var(--text-primary)] shadow-2xl backdrop:bg-black/70 sm:inset-y-0 sm:my-auto sm:rounded-[20px] ${maxWidth}`}>
+      <div className="flex max-h-[92dvh] flex-col">
         <div className="flex items-center justify-between border-b border-[var(--border-card)] px-5 py-4">
-          <h2 className="font-heading text-lg font-semibold text-[var(--text-primary)]">{title}</h2>
+          <h2 id={titleId} className="font-heading text-lg font-semibold text-[var(--text-primary)]">{title}</h2>
           <button
             onClick={onClose}
-            className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            type="button"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
             aria-label="Close modal"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="overflow-y-auto p-5">{children}</div>
+        <div className="min-h-0 overflow-y-auto overscroll-contain p-5">{children}</div>
       </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -167,7 +184,7 @@ export const inputClass =
   "w-full min-h-[44px] rounded-xl border border-[var(--border-card)] bg-[var(--bg-page)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)]/60 transition focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20";
 
 export const labelClass =
-  "mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]";
+  "mb-1.5 block text-xs font-semibold text-[var(--text-muted)]";
 
 export const primaryBtnClass = "gk-btn-primary";
 export const secondaryBtnClass = "gk-btn-secondary";

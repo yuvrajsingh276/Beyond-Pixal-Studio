@@ -4,6 +4,11 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import { ContentPillar, Story, StudioState, UserRole, VideoFormat } from "@/types/studio";
 import { INITIAL_STUDIO_STATE } from "@/data/sampleData";
 import { useAuth } from "@/components/AuthGate";
+import type { BlueprintStory } from "@/types/blueprint";
+import { mergeBlueprints, readBlueprints, writeBlueprints } from "@/lib/blueprintStorage";
+import { applyScheduledStory } from "@/lib/scheduling";
+import { applyStoryProgress } from "@/lib/storyProgress";
+import { localDateKey, suggestChannelSlot } from "@/lib/productionInsights";
 
 const STORAGE_KEY = "beyond_pixels_studio_v3";
 
@@ -25,6 +30,9 @@ export interface AutoScheduleStoryInput {
   notes: string;
   scheduledDate?: string;
   createdBy?: string;
+  blueprintId?: string;
+  existingStoryId?: string;
+  code?: string;
 }
 
 interface StudioContextValue {
@@ -33,8 +41,8 @@ interface StudioContextValue {
   updateState: (updater: (prev: StudioState) => StudioState, log?: { action: string; module: string; target: string }) => void;
   logActivity: (action: string, module: string, target: string) => void;
   addIdeaWithCalendar: (input: QuickIdeaInput) => string;
-  suggestNextSlotDate: (format: VideoFormat, afterDateYMD?: string) => string;
-  createCompletedStoryToCalendar: (input: AutoScheduleStoryInput) => { storyId: string; date: string };
+  suggestNextSlotDate: (format: VideoFormat, afterDateYMD?: string, owner?: string, excludeId?: string) => string;
+  createCompletedStoryToCalendar: (input: AutoScheduleStoryInput) => { storyId: string; date: string; code: string };
   setEpisodeCompleted: (storyId: string, completed: boolean) => void;
   setStoryProductionStep: (storyId: string, step: number) => void;
   deleteStory: (storyId: string) => void;
@@ -52,6 +60,8 @@ interface StudioContextValue {
   setAdminViewFilter: (filter: AdminViewFilter) => void;
   isVisibleToViewer: (createdBy?: string) => boolean;
   supabaseConnected: boolean;
+  storySyncStatus: "checking" | "local" | "saving" | "saved" | "error";
+  retryStorySync: () => void;
 }
 
 const StudioContext = createContext<StudioContextValue | null>(null);
@@ -79,12 +89,17 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<StudioState>(EMPTY_STATE);
   const [hydrated, setHydrated] = useState(false);
   const [supabaseConnected, setSupabaseConnected] = useState(false);
+  const [storySyncStatus, setStorySyncStatus] = useState<StudioContextValue["storySyncStatus"]>("checking");
+  const [syncRetry, setSyncRetry] = useState(0);
+  const retryStorySync = useCallback(() => setSyncRetry((n) => n + 1), []);
 
   useEffect(() => {
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
       try {
+        const channel = window.sessionStorage.getItem("bps_channel_view");
+        if (channel === "Advit" || channel === "Shuvashish" || channel === "ALL") setAdminViewFilter(channel);
         const raw = window.localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw) as Partial<StudioState>;
@@ -107,13 +122,18 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
     };
   }, []);
+  useEffect(() => {
+    if (!hydrated || !isAdmin) return;
+    try { window.sessionStorage.setItem("bps_channel_view", adminViewFilter); }
+    catch { /* Keep the in-memory selection when storage is unavailable. */ }
+  }, [hydrated, isAdmin, adminViewFilter]);
 
   useEffect(() => {
     if (!hydrated) return;
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
-      // Handle quota exceeded gracefully
+      queueMicrotask(() => setStorySyncStatus("error"));
     }
   }, [state, hydrated]);
 
@@ -123,16 +143,23 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
 
     fetch("/api/supabase/status")
-      .then((r) => r.json())
+      .then((r) => { if (!r.ok) throw new Error("Connection check failed"); return r.json(); })
       .then(async (status: { connected?: boolean }) => {
-        if (cancelled || !status?.connected) return;
+        if (cancelled) return;
+        if (!status?.connected) { setStorySyncStatus("local"); return; }
         const syncRes = await fetch("/api/studio/sync", { cache: "no-store" });
-        if (!syncRes.ok || cancelled) return;
+        if (cancelled) return;
+        if (!syncRes.ok) throw new Error("Cloud read failed");
         const syncData = (await syncRes.json()) as {
           configured?: boolean;
           stories?: Story[] | null;
+          blueprints?: BlueprintStory[] | null;
         };
         if (!cancelled && syncData?.configured && Array.isArray(syncData.stories)) {
+          if (Array.isArray(syncData.blueprints)) {
+            try { writeBlueprints(mergeBlueprints(syncData.blueprints, readBlueprints())); }
+            catch { setStorySyncStatus("error"); }
+          }
           setState((prev) => ({
             ...prev,
             stories: syncData.stories as Story[],
@@ -140,10 +167,12 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
           // Enable cloud writes only after the first cloud read completes. This prevents
           // stale localStorage from overwriting the server copy during initial hydration.
           setSupabaseConnected(true);
+        } else if (!cancelled) {
+          setStorySyncStatus("error");
         }
       })
       .catch(() => {
-        // Stay on local storage when offline or unconfigured
+        if (!cancelled) setStorySyncStatus("error");
       });
 
     return () => {
@@ -154,6 +183,8 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
   // Sync stories to Supabase when connected
   useEffect(() => {
     if (!hydrated || !supabaseConnected || !user) return;
+    let cancelled = false;
+    queueMicrotask(() => { if (!cancelled) setStorySyncStatus("saving"); });
     const timer = setTimeout(() => {
       fetch("/api/studio/sync", {
         method: "POST",
@@ -164,17 +195,19 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
             : state.stories.filter((story) => (story.createdBy || "Yuvraj") === currentUser),
         }),
       })
-        .then((res) => {
-          if (!res.ok) {
-            console.error("Studio stories sync failed with status:", res.status);
-          }
+        .then(async (res) => {
+          if (!res.ok) throw new Error("Story sync failed");
+          const result = await res.json();
+          if (!result.ok || !result.configured) throw new Error("Cloud sync unavailable");
+          if (!cancelled) setStorySyncStatus("saved");
         })
         .catch((err) => {
           console.error("Studio stories sync error:", err);
+          if (!cancelled) setStorySyncStatus("error");
         });
     }, 500);
-    return () => clearTimeout(timer);
-  }, [state.stories, hydrated, supabaseConnected, user, isAdmin, currentUser]);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [state.stories, hydrated, supabaseConnected, user, isAdmin, currentUser, syncRetry]);
 
   const updateState = useCallback(
     (
@@ -183,9 +216,10 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
     ) => {
       setState((prev) => {
         const next = updater(prev);
-        if (!log) return next;
+        if (!log || next === prev) return next;
         const entry = {
           id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          actor: currentUser,
           action: log.action,
           module: log.module,
           target: log.target,
@@ -193,11 +227,11 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         };
         return {
           ...next,
-          activity: [entry, ...next.activity].slice(0, 40),
+          activity: [entry, ...next.activity].slice(0, 100),
         };
       });
     },
-    []
+    [currentUser]
   );
 
   const logActivity = useCallback((action: string, module: string, target: string) => {
@@ -206,15 +240,16 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       activity: [
         {
           id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          actor: currentUser,
           action,
           module,
           target,
           timestamp: new Date().toISOString(),
         },
         ...prev.activity,
-      ].slice(0, 40),
+      ].slice(0, 100),
     }));
-  }, []);
+  }, [currentUser]);
 
   const resetToSample = useCallback(() => {
     setState(INITIAL_STUDIO_STATE);
@@ -279,95 +314,28 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
   );
 
   const suggestNextSlotDate = useCallback(
-    (format: VideoFormat, afterDateYMD?: string) => {
-      const toYMD = (d: Date) => {
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, "0");
-        const day = String(d.getDate()).padStart(2, "0");
-        return `${y}-${m}-${day}`;
-      };
-
-      const getWeekKey = (d: Date) => {
-        const start = new Date(d);
-        start.setDate(d.getDate() - d.getDay()); // Sunday start
-        return toYMD(start);
-      };
-
-      const activeStories = state.stories.filter((s) => !isStoryCompleted(s.id));
-      const shortLimit = 3;
-      const longLimit = 1;
-
-      // Shorts -> Mon(1), Wed(3), Fri(5); Long -> Sun(0), Tue(2), Thu(4), Sat(6) (never Mon/Wed/Fri)
-      const preferredDays = format === "Short" ? [1, 3, 5] : [0, 2, 4, 6];
-
-      const startBase = new Date();
-      startBase.setHours(0, 0, 0, 0);
-      if (afterDateYMD) {
-        const [ay, am, ad] = afterDateYMD.split("-").map(Number);
-        if (ay && am && ad) {
-          const afterDt = new Date(ay, am - 1, ad + 1);
-          if (afterDt > startBase) {
-            startBase.setTime(afterDt.getTime());
-          }
-        }
-      }
-
-      // First pass: look for preferred days in weeks with available capacity
-      for (let offset = 0; offset < 90; offset++) {
-        const cand = new Date(startBase);
-        cand.setDate(startBase.getDate() + offset);
-        const ymd = toYMD(cand);
-        const wk = getWeekKey(cand);
-
-        const sameFormatInWeek = activeStories.filter((s) => {
-          if (s.format !== format || !s.uploadDate) return false;
-          const [y, m, d] = s.uploadDate.split("-").map(Number);
-          return getWeekKey(new Date(y, m - 1, d)) === wk;
-        });
-
-        const limit = format === "Short" ? shortLimit : longLimit;
-        if (sameFormatInWeek.length >= limit) continue;
-
-        const sameFormatOnDay = sameFormatInWeek.some((s) => s.uploadDate === ymd);
-        if (sameFormatOnDay) continue;
-
-        if (preferredDays.includes(cand.getDay())) {
-          return ymd;
-        }
-      }
-
-      // Fallback: first open day in any week with capacity
-      for (let offset = 0; offset < 90; offset++) {
-        const cand = new Date(startBase);
-        cand.setDate(startBase.getDate() + offset);
-        const ymd = toYMD(cand);
-        const wk = getWeekKey(cand);
-        const sameFormatInWeek = activeStories.filter((s) => {
-          if (s.format !== format || !s.uploadDate) return false;
-          const [y, m, d] = s.uploadDate.split("-").map(Number);
-          return getWeekKey(new Date(y, m - 1, d)) === wk;
-        });
-        const limit = format === "Short" ? shortLimit : longLimit;
-        if (sameFormatInWeek.length < limit && !sameFormatInWeek.some((s) => s.uploadDate === ymd)) {
-          return ymd;
-        }
-      }
-
-      return toYMD(startBase);
+    (format: VideoFormat, afterDateYMD?: string, owner?: string, excludeId?: string) => {
+      const channel = isAdmin ? owner || (adminViewFilter === "Shuvashish" || adminViewFilter === "Advit" ? adminViewFilter : currentUser) : currentUser;
+      return suggestChannelSlot(state.stories, format, channel, localDateKey(new Date()), afterDateYMD, excludeId);
     },
-    [state.stories, isStoryCompleted]
+    [state.stories, isAdmin, adminViewFilter, currentUser]
   );
 
   const createCompletedStoryToCalendar = useCallback(
     (input: AutoScheduleStoryInput) => {
-      const targetDate = input.scheduledDate || suggestNextSlotDate(input.format);
-      const storyId = uid("story");
-      const code = `BP-${String(state.stories.length + 1).padStart(3, "0")}`;
+      const existing = state.stories.find((story) =>
+        (isAdmin || (story.createdBy || "Yuvraj") === currentUser) &&
+        ((input.existingStoryId && story.id === input.existingStoryId) || (input.blueprintId && story.blueprintId === input.blueprintId))
+      );
+      const storyId = existing?.id || (input.blueprintId ? `story-${input.blueprintId}` : uid("story"));
+      const code = existing?.code || input.code || `BP-${String(state.stories.length + 1).padStart(3, "0")}`;
       const now = new Date().toISOString();
       const owner = isAdmin && input.createdBy ? input.createdBy : currentUser;
+      const targetDate = input.scheduledDate || suggestNextSlotDate(input.format, undefined, owner, existing?.id);
 
       const newStory: Story = {
         id: storyId,
+        blueprintId: input.blueprintId,
         code,
         title: input.title.trim(),
         pillar: "What If?",
@@ -420,11 +388,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       };
 
       updateState(
-        (prev) => ({
-          ...prev,
-          stories: [newStory, ...prev.stories],
-          calendar: [calEvent, ...prev.calendar],
-        }),
+        (prev) => applyScheduledStory(prev, newStory, calEvent, isAdmin, currentUser),
         {
           action: `Scheduled ${input.format} "${newStory.title}" on ${targetDate}`,
           module: "New Story",
@@ -432,25 +396,9 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         }
       );
 
-      if (supabaseConnected) {
-        fetch("/api/studio/sync", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ stories: [newStory] }),
-        })
-          .then((res) => {
-            if (!res.ok) {
-              console.error("Immediate story schedule sync failed:", res.status);
-            }
-          })
-          .catch((err) => {
-            console.error("Immediate story schedule sync error:", err);
-          });
-      }
-
-      return { storyId, date: targetDate };
+      return { storyId, date: targetDate, code };
     },
-    [currentUser, isAdmin, state.stories.length, state.strategy.targetAudience, state.strategy.voiceStyle, suggestNextSlotDate, supabaseConnected, updateState]
+    [currentUser, isAdmin, state.stories, state.strategy.targetAudience, state.strategy.voiceStyle, suggestNextSlotDate, updateState]
   );
 
   const addIdeaWithCalendar = useCallback(
@@ -572,72 +520,20 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
 
   const setEpisodeCompleted = useCallback(
     (storyId: string, completed: boolean) => {
-      updateState(
-        (prev) => ({
-          ...prev,
-          stories: prev.stories.map((s) =>
-            s.id === storyId
-              ? {
-                  ...s,
-                  isCompleted: completed,
-                  productionStep: completed ? 6 : Math.min(s.productionStep ?? 1, 5),
-                  updatedAt: new Date().toISOString(),
-                }
-              : s
-          ),
-          calendar: prev.calendar.map((c) =>
-            c.relatedId === storyId ? { ...c, status: completed ? "Done" : "Planned" } : c
-          ),
-          projects: prev.projects.map((p) =>
-            p.storyId === storyId
-              ? { ...p, stage: completed ? "Complete" : "Pre-production", updatedAt: new Date().toISOString() }
-              : p
-          ),
-          publishing: prev.publishing.map((pub) =>
-            pub.storyId === storyId
-              ? { ...pub, publishedStatus: completed ? "Published" : "Draft", updatedAt: new Date().toISOString() }
-              : pub
-          ),
-        }),
-        {
-          action: completed ? "Marked episode as Completed / Uploaded" : "Reopened episode to Upcoming",
-          module: "Dashboard",
-          target: storyId,
-        }
-      );
+      updateState((prev) => {
+        const story = prev.stories.find((item) => item.id === storyId);
+        return applyStoryProgress(prev, storyId, completed ? 6 : Math.min(story?.productionStep ?? 1, 5), isAdmin, currentUser, new Date().toISOString());
+      }, { action: completed ? "Marked episode as Completed / Uploaded" : "Reopened episode to Upcoming", module: "Dashboard", target: storyId });
     },
-    [updateState]
+    [updateState, isAdmin, currentUser]
   );
 
   const setStoryProductionStep = useCallback(
     (storyId: string, step: number) => {
-      const clamped = Math.max(1, Math.min(6, step));
-      const completed = clamped >= 6;
-      updateState(
-        (prev) => ({
-          ...prev,
-          stories: prev.stories.map((s) =>
-            s.id === storyId
-              ? {
-                  ...s,
-                  productionStep: clamped,
-                  isCompleted: completed,
-                  updatedAt: new Date().toISOString(),
-                }
-              : s
-          ),
-          calendar: prev.calendar.map((c) =>
-            c.relatedId === storyId ? { ...c, status: completed ? "Done" : "Planned" } : c
-          ),
-        }),
-        {
-          action: `Updated production step to ${clamped}/6`,
-          module: "Story Pipeline",
-          target: storyId,
-        }
-      );
+      updateState((prev) => applyStoryProgress(prev, storyId, step, isAdmin, currentUser, new Date().toISOString()),
+        { action: `Updated production step to ${step}/6`, module: "Story Pipeline", target: storyId });
     },
-    [updateState]
+    [updateState, isAdmin, currentUser]
   );
 
   const deleteStory = useCallback(
@@ -699,6 +595,8 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       setAdminViewFilter,
       isVisibleToViewer,
       supabaseConnected,
+      storySyncStatus,
+      retryStorySync,
     }),
     [
       state,
@@ -725,6 +623,8 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       setAdminViewFilter,
       isVisibleToViewer,
       supabaseConnected,
+      storySyncStatus,
+      retryStorySync,
     ]
   );
 
