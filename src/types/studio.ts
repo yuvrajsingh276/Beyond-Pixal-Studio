@@ -313,6 +313,7 @@ export interface WorkspaceSettings {
 
 export interface ActivityLog {
   id: string;
+  actor?: string;
   action: string;
   module: string;
   target: string;
