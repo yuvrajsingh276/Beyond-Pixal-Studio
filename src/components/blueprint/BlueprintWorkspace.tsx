@@ -111,7 +111,7 @@ export function BlueprintWorkspace() {
       const data = await res.json();
       if (data?.ok && data.source === "gemini" && data.story) {
         const g = data.story;
-        const partId = baseParsed.parts[0]?.id ?? `part-${activeBp.id}`;
+        const partId = baseParsed.parts[0]?.id ?? `part-${baseParsed.id}-imported`;
         const aiScenes: BlueprintScene[] = Array.isArray(g.scenes) && g.scenes.length > 0
           ? g.scenes.map(
               (
