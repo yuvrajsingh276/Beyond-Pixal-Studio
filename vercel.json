@@ -1,8 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
-    "deploymentEnabled": {
-      "fix/backend-supabase-gemini-security": false
-    }
+    "deploymentEnabled": false
   }
 }
