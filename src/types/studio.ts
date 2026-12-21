@@ -59,6 +59,7 @@ export interface StoryVersion {
 
 export interface Story {
   id: string;
+  blueprintId?: string;
   code: string; // e.g. BP-001
   title: string;
   pillar: ContentPillar;
