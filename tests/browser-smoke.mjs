@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright";
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 
 const base = process.env.SMOKE_BASE_URL || "http://localhost:3100";
 const adminPassword = process.env.YUVRAJ_PASSWORD;
