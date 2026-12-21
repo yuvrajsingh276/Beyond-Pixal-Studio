@@ -16,7 +16,8 @@ import {
 import { AdminViewFilter, useStudio } from "@/context/StudioContext";
 import { FORMAT_COLOR_THEMES } from "@/lib/formatColors";
 import { createEmptyBlueprint } from "@/data/blueprintSample";
-import { BlueprintStory } from "@/types/blueprint";
+import { readBlueprints, writeBlueprints } from "@/lib/blueprintStorage";
+import { shiftCalendarMonth } from "@/lib/scheduling";
 import { VideoFormat } from "@/types/studio";
 import {
   Card,
@@ -48,8 +49,10 @@ export default function DashboardPage() {
     setAdminViewFilter,
     isVisibleToViewer,
     createCompletedStoryToCalendar,
+    supabaseConnected,
   } = useStudio();
 
+  const [quickSaveError, setQuickSaveError] = useState<string | null>(null);
   const [selectedDateStr, setSelectedDateStr] = useState<string | null>(null);
   const [quickFormat, setQuickFormat] = useState<VideoFormat>("Short");
   const [quickTitle, setQuickTitle] = useState("");
@@ -73,27 +76,32 @@ export default function DashboardPage() {
     if (!selectedDateStr || !quickTitle.trim()) return;
     const cleanTitle = quickTitle.trim();
     const targetOwner = isAdmin ? quickOwner : currentUser;
-    const { storyId } = createCompletedStoryToCalendar({
-      title: cleanTitle,
-      format: quickFormat,
-      notes: quickNotes.trim(),
-      scheduledDate: selectedDateStr,
-      createdBy: targetOwner,
-    });
-
-    // Also create a linked Blueprint in New Story so full editor opens cleanly
     const code = `BP-${String(state.stories.length + 1).padStart(3, "0")}`;
+    const bp = createEmptyBlueprint(code, quickFormat, targetOwner);
+    bp.title = cleanTitle;
+    bp.fullConcept = quickNotes.trim();
+    bp.shortDescription = quickNotes.trim();
+    bp.targetDuration = quickFormat === "Short" ? "45–60 seconds" : "6–7 minutes";
+    bp.overallStatus = "Ready";
+    const { storyId, code: linkedCode } = createCompletedStoryToCalendar({
+      title: cleanTitle, format: quickFormat, notes: quickNotes.trim(),
+      scheduledDate: selectedDateStr, createdBy: targetOwner, blueprintId: bp.id, code,
+    });
+    bp.storyId = storyId;
+    bp.code = linkedCode;
     try {
-      const raw = window.localStorage.getItem("bps_blueprints_v1");
-      const list = raw ? (JSON.parse(raw) as BlueprintStory[]) : [];
-      const bp = createEmptyBlueprint(code, quickFormat, targetOwner);
-      bp.title = cleanTitle;
-      bp.fullConcept = quickNotes.trim();
-      bp.shortDescription = quickNotes.trim();
-      bp.targetDuration = quickFormat === "Short" ? "45–60 seconds" : "6–7 minutes";
-      window.localStorage.setItem("bps_blueprints_v1", JSON.stringify([bp, ...list]));
+      writeBlueprints([bp, ...readBlueprints()]);
+      if (supabaseConnected) {
+        void fetch("/api/studio/sync", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ blueprints: [bp] }),
+        }).then(async (res) => {
+          const result = await res.json();
+          if (!res.ok || !result.ok || !result.configured) throw new Error("Cloud save failed");
+        }).catch(() => setQuickSaveError("Story scheduled, but its blueprint cloud save failed. Open New Story on this device to retry."));
+      }
     } catch {
-      // ignore storage errors
+      setQuickSaveError("Story scheduled, but its blueprint could not be saved locally. Please check browser storage.");
     }
 
     setSelectedDateStr(null);
@@ -102,10 +110,10 @@ export default function DashboardPage() {
     }
   };
 
-  const [todayDate, setTodayDate] = useState<Date>(() => new Date(2026, 11, 18));
+  const [todayDate, setTodayDate] = useState<Date>(() => new Date());
   const todayYMD = useMemo(() => formatYMD(todayDate), [todayDate]);
 
-  const [cursorDate, setCursorDate] = useState<Date>(() => new Date(2026, 11, 18));
+  const [cursorDate, setCursorDate] = useState<Date>(() => new Date());
   const [formatFilter, setFormatFilter] = useState<"ALL" | "Short" | "Long-form">("ALL");
 
   useEffect(() => {
@@ -172,7 +180,7 @@ export default function DashboardPage() {
       }
     }
     return { shorts, longs };
-  }, [state.stories, isStoryCompleted, todayDate]);
+  }, [visibleStories, isStoryCompleted, todayDate]);
 
   const monthCells = useMemo(() => {
     const year = cursorDate.getFullYear();
@@ -199,8 +207,7 @@ export default function DashboardPage() {
   }, [cursorDate]);
 
   const shiftMonth = (dir: -1 | 1) => {
-    const next = new Date(cursorDate);
-    next.setMonth(next.getMonth() + dir);
+    const next = shiftCalendarMonth(cursorDate, dir);
     setCursorDate(next);
   };
 
@@ -232,6 +239,7 @@ export default function DashboardPage() {
         }
       />
 
+      {quickSaveError && <div role="alert" className="rounded-xl border border-red-500/40 p-3 text-sm text-[var(--text-primary)]">{quickSaveError}</div>}
       {/* Next Up Focus Strip (1-glance summary before the Calendar) */}
       {(nextShort || nextLong) && (
         <div className="grid gap-2.5 sm:grid-cols-2">
