@@ -7,6 +7,13 @@ import { inputClass, labelClass, primaryBtnClass } from "@/components/ui/StudioU
 
 const AUTH_KEY = "bps_auth_user_v2";
 
+function rememberUser(username?: string) {
+  try {
+    if (username) window.localStorage.setItem(AUTH_KEY, username);
+    else window.localStorage.removeItem(AUTH_KEY);
+  } catch { /* The signed server session is authoritative even if storage is blocked. */ }
+}
+
 const FIXED_USERS = [
   { id: "Yuvraj", label: "Yuvraj", badge: "Admin" },
   { id: "Shuvashish", label: "Shuvashish", badge: "Team" },
@@ -43,19 +50,19 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       try {
         const res = await fetch("/api/auth/session", { cache: "no-store" });
         if (!res.ok) {
-          window.localStorage.removeItem(AUTH_KEY);
+          rememberUser();
           return;
         }
         const data = await res.json();
         if (!cancelled && data?.authenticated && typeof data.username === "string") {
-          window.localStorage.setItem(AUTH_KEY, data.username);
+          rememberUser(data.username);
           setUser(data.username);
         } else {
-          window.localStorage.removeItem(AUTH_KEY);
+          rememberUser();
         }
       } catch {
         // Fail closed: localStorage alone must never authenticate a user.
-        window.localStorage.removeItem(AUTH_KEY);
+        rememberUser();
       } finally {
         if (!cancelled) setReady(true);
       }
@@ -78,7 +85,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       });
       const data = await res.json();
       if (res.ok && data?.ok) {
-        window.localStorage.setItem(AUTH_KEY, data.username);
+        rememberUser(data.username);
         if (window.location.pathname !== "/") {
           window.location.replace("/");
           return;
@@ -102,7 +109,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         cache: "no-store",
       });
       if (!res.ok) return;
-      window.localStorage.removeItem(AUTH_KEY);
+      rememberUser();
       setUser(null);
     } catch {
       // Keep the authenticated UI in place if the server could not clear the HttpOnly cookie.
@@ -139,14 +146,15 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
           <form onSubmit={handleLogin} className="mt-6 space-y-5">
             <div>
-              <label className={labelClass}>Select User</label>
-              <div className="grid grid-cols-3 gap-2">
+              <p id="select-user-label" className={labelClass}>Select User</p>
+              <div className="grid grid-cols-3 gap-2" role="group" aria-labelledby="select-user-label">
                 {FIXED_USERS.map((u) => {
                   const active = selectedUser === u.id;
                   return (
                     <button
                       key={u.id}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => {
                         setSelectedUser(u.id);
                         setError(null);
@@ -169,14 +177,18 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
             </div>
 
             <div>
-              <label className={labelClass}>Password for {selectedUser}</label>
+              <label htmlFor="studio-password" className={labelClass}>Password for {selectedUser}</label>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-[var(--text-muted)]" />
                 <input
+                  id="studio-password"
+                  name="password"
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={error ? "login-error" : undefined}
                   type={showPass ? "text" : "password"}
                   required
                   autoComplete="current-password"
-                  className={inputClass + " pl-10 pr-10"}
+                  className={inputClass + " pl-10 pr-14"}
                   placeholder={`Enter ${selectedUser}'s password`}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -184,7 +196,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                 <button
                   type="button"
                   onClick={() => setShowPass((v) => !v)}
-                  className="absolute right-3 top-3 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   aria-label={showPass ? "Hide password" : "Show password"}
                 >
                   {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -193,7 +205,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
             </div>
 
             {error && (
-              <div className="rounded-xl border border-[#DC2626]/30 bg-[#DC2626]/10 px-3.5 py-2.5 text-xs font-medium text-[#DC2626]">
+              <div id="login-error" role="alert" className="rounded-xl border border-[#DC2626]/30 bg-[#DC2626]/10 px-3.5 py-2.5 text-sm font-medium text-[#B91C1C] dark:text-red-300">
                 {error}
               </div>
             )}
@@ -208,7 +220,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           </form>
 
           <p className="mt-5 text-center text-[11px] text-[var(--text-muted)]">
-            Set passwords in <code className="font-mono">.env.local</code>
+            Contact your workspace admin if you need password assistance.
           </p>
         </div>
       </div>
