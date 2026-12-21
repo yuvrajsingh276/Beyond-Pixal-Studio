@@ -45,6 +45,14 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Story library, production board, team tasks and video review",
   },
   {
+    id: "reports",
+    label: "Production Reports",
+    shortLabel: "Reports",
+    href: "/reports",
+    group: "Workspace",
+    description: "Production analytics, deadline alerts, team workload and activity",
+  },
+  {
     id: "completed",
     label: "Completed Videos",
     shortLabel: "Complete",
