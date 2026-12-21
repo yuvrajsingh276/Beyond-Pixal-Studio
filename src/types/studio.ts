@@ -57,6 +57,22 @@ export interface StoryVersion {
   sceneCount: number;
 }
 
+export interface StoryWorkflowTask {
+  id: string;
+  title: string;
+  assignee: string;
+  dueDate: string;
+  completed: boolean;
+}
+
+export interface VideoReview {
+  status: "In Review" | "Approved" | "Needs Revision";
+  revision: number;
+  by: string;
+  note: string;
+  updatedAt: string;
+}
+
 export interface Story {
   id: string;
   blueprintId?: string;
@@ -73,6 +89,8 @@ export interface Story {
   shortsPlanned?: number;
   isCompleted?: boolean;
   productionStep?: number;
+  workflowTasks?: StoryWorkflowTask[];
+  videoReview?: VideoReview;
   createdBy?: string;
   researchSourceIds: string[];
   fullScript: string;
