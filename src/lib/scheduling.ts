@@ -14,6 +14,7 @@ export function applyScheduledStory(prev: StudioState, story: Story, event: Cale
       format: story.format, uploadDate: story.uploadDate, createdBy: story.createdBy,
       makeByDate: st.makeByDate === st.uploadDate ? story.uploadDate : st.makeByDate,
       shortsPlanned: story.shortsPlanned, updatedAt: story.updatedAt,
+      workflowTasks: st.workflowTasks?.map((task) => (st.createdBy || "Yuvraj") !== (story.createdBy || "Yuvraj") && task.assignee !== "Yuvraj" ? { ...task, assignee: story.createdBy || "Yuvraj" } : task),
     } : st),
     calendar: [...prev.calendar.map((item) => item.relatedId === story.id && item.type === "Publishing Date"
       ? { ...item, date: event.date, title: story.title, format: story.format, createdBy: story.createdBy } : item),

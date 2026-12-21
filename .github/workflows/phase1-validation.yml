@@ -1,14 +1,14 @@
-name: Phase 1 validation
+name: Studio validation
 on:
   pull_request:
-    branches: [main, fix/phase-1-critical-ux, feat/phase-2-mobile-ux, feat/phase-3-production-workflow]
+    branches: [main, fix/phase-1-critical-ux, feat/phase-2-mobile-ux, feat/phase-3-production-workflow, feat/phase-4-insights-and-scheduling]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   validate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,7 +16,40 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: node --experimental-strip-types --test tests/phase1.test.mjs tests/phase3.test.mjs tests/phase4.test.mjs
+      - run: node --experimental-strip-types --test tests/phase1.test.mjs tests/phase3.test.mjs tests/phase4.test.mjs tests/phase5.test.mjs
       - run: npx next typegen
       - run: npm run typecheck
       - run: npm run lint
+      - name: Production build (GitHub runner only)
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+      - name: Install isolated browser test dependency
+        run: |
+          npm install --prefix /tmp/bps-browser --no-save --package-lock=false playwright@1.58.2
+          /tmp/bps-browser/node_modules/.bin/playwright install --with-deps chromium
+      - name: Generate disposable local credentials
+        run: |
+          for key in BPS_SESSION_SECRET YUVRAJ_PASSWORD ADVIT_PASSWORD SHUVASHISH_PASSWORD; do
+            value=$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')
+            echo "::add-mask::$value"
+            echo "$key=$value" >> "$GITHUB_ENV"
+          done
+      - name: Run browser smoke tests against local production build
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 3100 > /tmp/bps-smoke-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://localhost:3100/ >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://localhost:3100/ >/dev/null || { cat /tmp/bps-smoke-server.log; exit 1; }
+          PLAYWRIGHT_MODULE=/tmp/bps-browser/node_modules/playwright/index.mjs node tests/browser-smoke.mjs
+      - name: Upload QA screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-qa-screenshots
+          path: qa-artifacts/
+          if-no-files-found: ignore
