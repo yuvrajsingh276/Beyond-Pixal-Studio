@@ -1,0 +1,90 @@
+name: Temporary mobile QA preview
+on:
+  push:
+    branches: [preview/cloudflare-mobile]
+    paths:
+      - '.github/workflows/temporary-preview.yml'
+permissions:
+  contents: read
+concurrency:
+  group: temporary-mobile-qa
+  cancel-in-progress: true
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Build isolated QA copy
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+      - name: Start localhost test server
+        env:
+          PREVIEW_HASH: 'scrypt$f164e42936f8b72fd4e36a751e2d5c3f$d6adba43dabef27f7bd3865523438f271c702ee4a89a3e7bea19da12009a7bb305085a683e85a448a7ee91fb1a5b2442fe76dd836499a28531938bdf6f1f7626'
+        run: |
+          set -euo pipefail
+          for file in .env .env.local .env.production .env.production.local; do
+            if [[ -e "$file" ]]; then echo "Refusing preview with environment file $file"; exit 1; fi
+          done
+          session_secret=$(node -e 'process.stdout.write(require("node:crypto").randomBytes(48).toString("hex"))')
+          echo "::add-mask::$session_secret"
+          nohup env -i PATH="$PATH" HOME="$HOME" LANG=C.UTF-8 RUNNER_TRACKING_ID="${RUNNER_TRACKING_ID:-}" \
+            NEXT_TELEMETRY_DISABLED=1 BPS_SESSION_SECRET="$session_secret" BPS_PREVIEW_PASSWORD_HASH="$PREVIEW_HASH" \
+            npm run start -- --hostname 127.0.0.1 --port 3100 > /tmp/bps-qa-server.log 2>&1 < /dev/null &
+          echo $! > /tmp/bps-qa-server.pid
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3100/ >/dev/null 2>&1; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/bps-qa-server.log
+          exit 1
+      - name: Open short-lived Cloudflare testing tunnel
+        id: tunnel
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /tmp/bps-cloudflared
+          chmod 700 /tmp/bps-cloudflared
+          nohup /tmp/bps-cloudflared tunnel --no-autoupdate --protocol http2 --url http://127.0.0.1:3100 > /tmp/bps-tunnel.log 2>&1 < /dev/null &
+          echo $! > /tmp/bps-tunnel.pid
+          url=""
+          for i in $(seq 1 60); do
+            url=$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/bps-tunnel.log | head -n1 || true)
+            if [[ -n "$url" ]]; then break; fi
+            sleep 2
+          done
+          if [[ -z "$url" ]]; then cat /tmp/bps-tunnel.log; exit 1; fi
+          for i in $(seq 1 30); do
+            status=$(curl -sS --max-time 10 -o /tmp/bps-session-response.json -w '%{http_code}' "$url/api/auth/session" || true)
+            if [[ "$status" == "401" ]] && node -e 'const x=JSON.parse(require("node:fs").readFileSync("/tmp/bps-session-response.json","utf8")); if(x.authenticated!==false) process.exit(1)'; then break; fi
+            sleep 2
+          done
+          test "$status" = "401"
+          node -e 'const x=JSON.parse(require("node:fs").readFileSync("/tmp/bps-session-response.json","utf8")); if(x.authenticated!==false) process.exit(1)'
+          curl -fsS --max-time 20 "$url/" > /tmp/bps-qa-page.html
+          grep -qi 'Beyond Pixels Studio' /tmp/bps-qa-page.html
+          host=${url#https://}
+          expiry=$(date -u -d '+25 minutes' '+%Y-%m-%d %H:%M UTC')
+          printf '%s\nExpires approximately %s\nTest-only data; production integrations disconnected.\n' "$url" "$expiry" > /tmp/preview-url.txt
+          echo "hostname=$host" >> "$GITHUB_OUTPUT"
+          echo "Verified QA preview: $url (until $expiry)"
+          printf '## Temporary mobile QA preview\n\n[%s](%s)\n\nExpires approximately %s. Use the separately shared test-only password. No production data.\n' "$url" "$url" "$expiry" >> "$GITHUB_STEP_SUMMARY"
+      - name: Share verified preview address
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-${{ steps.tunnel.outputs.hostname }}
+          path: /tmp/preview-url.txt
+          retention-days: 1
+      - name: Keep QA preview available for 25 minutes
+        run: sleep 1500
+      - name: Stop temporary processes
+        if: always()
+        run: |
+          for file in /tmp/bps-tunnel.pid /tmp/bps-qa-server.pid; do
+            if [[ -f "$file" ]]; then kill "$(cat "$file")" 2>/dev/null || true; fi
+          done
