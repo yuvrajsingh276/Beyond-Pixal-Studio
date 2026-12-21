@@ -17,5 +17,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --experimental-strip-types --test tests/phase1.test.mjs
+      - run: npx next typegen
       - run: npm run typecheck
       - run: npm run lint
