@@ -662,7 +662,7 @@ export function BlueprintWorkspace() {
       const data = await res.json();
       if (data?.ok && data.story) {
         const gen = data.story;
-        const partId = activeBp.parts[0]?.id ?? `part-${Date.now()}`;
+        const partId = activeBp.parts[0]?.id ?? `part-${activeBp.id}-generated`;
         const newScenes: BlueprintScene[] = (gen.scenes || []).map(
           (
             sc: {
