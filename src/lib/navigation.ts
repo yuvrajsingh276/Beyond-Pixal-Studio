@@ -37,6 +37,14 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Write a story & auto-schedule to next open date",
   },
   {
+    id: "production",
+    label: "Production Workspace",
+    shortLabel: "Production",
+    href: "/production",
+    group: "Workspace",
+    description: "Story library, production board, team tasks and video review",
+  },
+  {
     id: "completed",
     label: "Completed Videos",
     shortLabel: "Complete",

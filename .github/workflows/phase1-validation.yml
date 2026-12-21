@@ -1,7 +1,7 @@
 name: Phase 1 validation
 on:
   pull_request:
-    branches: [main, fix/phase-1-critical-ux]
+    branches: [main, fix/phase-1-critical-ux, feat/phase-2-mobile-ux]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: node --experimental-strip-types --test tests/phase1.test.mjs
+      - run: node --experimental-strip-types --test tests/phase1.test.mjs tests/phase3.test.mjs
       - run: npx next typegen
       - run: npm run typecheck
       - run: npm run lint
