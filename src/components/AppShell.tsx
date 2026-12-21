@@ -57,6 +57,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     state,
     activeRole,
     supabaseConnected,
+    storySyncStatus,
+    retryStorySync,
     isAdmin,
     currentUser,
     adminViewFilter,
@@ -343,6 +345,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Main Page Content (top-padded on mobile for fixed header) */}
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-22 pb-10 sm:px-6 lg:px-8 lg:pt-8">
+          <div role="status" aria-live="polite" className="mb-3 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
+            <HardDrive className="h-4 w-4" aria-hidden="true" />
+            {storySyncStatus === "checking" ? "Checking cloud connection…" : storySyncStatus === "saving" ? "Saving calendar stories…" : storySyncStatus === "saved" ? "Calendar stories saved to cloud" : storySyncStatus === "error" ? "Calendar story sync failed. Changes may only be on this device." : "Calendar stories stored locally"}
+            {storySyncStatus === "error" && supabaseConnected && <button type="button" onClick={retryStorySync} className="gk-btn-secondary">Retry sync</button>}
+            {storySyncStatus === "error" && !supabaseConnected && <Link className="underline" href="/settings">Check connection settings</Link>}
+          </div>
           {children}
         </main>
 
