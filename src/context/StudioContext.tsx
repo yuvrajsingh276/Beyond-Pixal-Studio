@@ -7,6 +7,7 @@ import { useAuth } from "@/components/AuthGate";
 import type { BlueprintStory } from "@/types/blueprint";
 import { mergeBlueprints, readBlueprints, writeBlueprints } from "@/lib/blueprintStorage";
 import { applyScheduledStory } from "@/lib/scheduling";
+import { applyStoryProgress } from "@/lib/storyProgress";
 import { localDateKey, suggestChannelSlot } from "@/lib/productionInsights";
 
 const STORAGE_KEY = "beyond_pixels_studio_v3";
@@ -208,7 +209,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
     ) => {
       setState((prev) => {
         const next = updater(prev);
-        if (!log) return next;
+        if (!log || next === prev) return next;
         const entry = {
           id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           actor: currentUser,
@@ -512,72 +513,20 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
 
   const setEpisodeCompleted = useCallback(
     (storyId: string, completed: boolean) => {
-      updateState(
-        (prev) => ({
-          ...prev,
-          stories: prev.stories.map((s) =>
-            s.id === storyId
-              ? {
-                  ...s,
-                  isCompleted: completed,
-                  productionStep: completed ? 6 : Math.min(s.productionStep ?? 1, 5),
-                  updatedAt: new Date().toISOString(),
-                }
-              : s
-          ),
-          calendar: prev.calendar.map((c) =>
-            c.relatedId === storyId ? { ...c, status: completed ? "Done" : "Planned" } : c
-          ),
-          projects: prev.projects.map((p) =>
-            p.storyId === storyId
-              ? { ...p, stage: completed ? "Complete" : "Pre-production", updatedAt: new Date().toISOString() }
-              : p
-          ),
-          publishing: prev.publishing.map((pub) =>
-            pub.storyId === storyId
-              ? { ...pub, publishedStatus: completed ? "Published" : "Draft", updatedAt: new Date().toISOString() }
-              : pub
-          ),
-        }),
-        {
-          action: completed ? "Marked episode as Completed / Uploaded" : "Reopened episode to Upcoming",
-          module: "Dashboard",
-          target: storyId,
-        }
-      );
+      updateState((prev) => {
+        const story = prev.stories.find((item) => item.id === storyId);
+        return applyStoryProgress(prev, storyId, completed ? 6 : Math.min(story?.productionStep ?? 1, 5), isAdmin, currentUser, new Date().toISOString());
+      }, { action: completed ? "Marked episode as Completed / Uploaded" : "Reopened episode to Upcoming", module: "Dashboard", target: storyId });
     },
-    [updateState]
+    [updateState, isAdmin, currentUser]
   );
 
   const setStoryProductionStep = useCallback(
     (storyId: string, step: number) => {
-      const clamped = Math.max(1, Math.min(6, step));
-      const completed = clamped >= 6;
-      updateState(
-        (prev) => ({
-          ...prev,
-          stories: prev.stories.map((s) =>
-            s.id === storyId
-              ? {
-                  ...s,
-                  productionStep: clamped,
-                  isCompleted: completed,
-                  updatedAt: new Date().toISOString(),
-                }
-              : s
-          ),
-          calendar: prev.calendar.map((c) =>
-            c.relatedId === storyId ? { ...c, status: completed ? "Done" : "Planned" } : c
-          ),
-        }),
-        {
-          action: `Updated production step to ${clamped}/6`,
-          module: "Story Pipeline",
-          target: storyId,
-        }
-      );
+      updateState((prev) => applyStoryProgress(prev, storyId, step, isAdmin, currentUser, new Date().toISOString()),
+        { action: `Updated production step to ${step}/6`, module: "Story Pipeline", target: storyId });
     },
-    [updateState]
+    [updateState, isAdmin, currentUser]
   );
 
   const deleteStory = useCallback(
