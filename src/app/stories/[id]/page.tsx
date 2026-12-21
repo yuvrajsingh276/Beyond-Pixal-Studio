@@ -20,7 +20,7 @@ import {
 import { useStudio } from "@/context/StudioContext";
 import { getFormatTheme } from "@/lib/formatColors";
 import { STORY_PRODUCTION_STEPS, getProductionPercent } from "@/lib/productionSteps";
-import { BlueprintStory } from "@/types/blueprint";
+import { findBlueprintForStory, readBlueprints } from "@/lib/blueprintStorage";
 import {
   Badge,
   Card,
@@ -56,20 +56,8 @@ function StoryDetailContent() {
 
   const matchingBp = useMemo(() => {
     if (!hydrated || !story || typeof window === "undefined") return null;
-    try {
-      const raw = window.localStorage.getItem("bps_blueprints_v2");
-      if (!raw) return null;
-      const bps = JSON.parse(raw) as BlueprintStory[];
-      return (
-        bps.find(
-          (b) =>
-            b.title.trim().toLowerCase() === story.title.trim().toLowerCase() ||
-            b.code === story.code
-        ) ?? null
-      );
-    } catch {
-      return null;
-    }
+    try { return findBlueprintForStory(readBlueprints(), story) ?? null; }
+    catch { return null; }
   }, [hydrated, story]);
 
   const handleCopy = async (key: string, val: string) => {
@@ -199,7 +187,7 @@ function StoryDetailContent() {
             {copiedField === "blender" ? "Copied for Blender!" : "Copy for Blender AI"}
           </button>
           <Link
-            href={`/stories?code=${encodeURIComponent(story.code)}`}
+            href={`/stories?${matchingBp ? `blueprint=${encodeURIComponent(matchingBp.id)}` : `code=${encodeURIComponent(story.code)}`}` }
             className={secondaryBtnClass + " min-h-[40px] px-3.5 text-xs"}
           >
             Edit in New Story
