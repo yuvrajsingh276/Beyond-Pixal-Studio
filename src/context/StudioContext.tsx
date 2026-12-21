@@ -7,6 +7,7 @@ import { useAuth } from "@/components/AuthGate";
 import type { BlueprintStory } from "@/types/blueprint";
 import { mergeBlueprints, readBlueprints, writeBlueprints } from "@/lib/blueprintStorage";
 import { applyScheduledStory } from "@/lib/scheduling";
+import { localDateKey, suggestChannelSlot } from "@/lib/productionInsights";
 
 const STORAGE_KEY = "beyond_pixels_studio_v3";
 
@@ -39,7 +40,7 @@ interface StudioContextValue {
   updateState: (updater: (prev: StudioState) => StudioState, log?: { action: string; module: string; target: string }) => void;
   logActivity: (action: string, module: string, target: string) => void;
   addIdeaWithCalendar: (input: QuickIdeaInput) => string;
-  suggestNextSlotDate: (format: VideoFormat, afterDateYMD?: string) => string;
+  suggestNextSlotDate: (format: VideoFormat, afterDateYMD?: string, owner?: string, excludeId?: string) => string;
   createCompletedStoryToCalendar: (input: AutoScheduleStoryInput) => { storyId: string; date: string; code: string };
   setEpisodeCompleted: (storyId: string, completed: boolean) => void;
   setStoryProductionStep: (storyId: string, step: number) => void;
@@ -210,6 +211,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         if (!log) return next;
         const entry = {
           id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          actor: currentUser,
           action: log.action,
           module: log.module,
           target: log.target,
@@ -217,11 +219,11 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         };
         return {
           ...next,
-          activity: [entry, ...next.activity].slice(0, 40),
+          activity: [entry, ...next.activity].slice(0, 100),
         };
       });
     },
-    []
+    [currentUser]
   );
 
   const logActivity = useCallback((action: string, module: string, target: string) => {
@@ -230,15 +232,16 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       activity: [
         {
           id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          actor: currentUser,
           action,
           module,
           target,
           timestamp: new Date().toISOString(),
         },
         ...prev.activity,
-      ].slice(0, 40),
+      ].slice(0, 100),
     }));
-  }, []);
+  }, [currentUser]);
 
   const resetToSample = useCallback(() => {
     setState(INITIAL_STUDIO_STATE);
@@ -303,88 +306,15 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
   );
 
   const suggestNextSlotDate = useCallback(
-    (format: VideoFormat, afterDateYMD?: string) => {
-      const toYMD = (d: Date) => {
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, "0");
-        const day = String(d.getDate()).padStart(2, "0");
-        return `${y}-${m}-${day}`;
-      };
-
-      const getWeekKey = (d: Date) => {
-        const start = new Date(d);
-        start.setDate(d.getDate() - d.getDay()); // Sunday start
-        return toYMD(start);
-      };
-
-      const activeStories = state.stories.filter((s) => !isStoryCompleted(s.id));
-      const shortLimit = 3;
-      const longLimit = 1;
-
-      // Shorts -> Mon(1), Wed(3), Fri(5); Long -> Sun(0), Tue(2), Thu(4), Sat(6) (never Mon/Wed/Fri)
-      const preferredDays = format === "Short" ? [1, 3, 5] : [0, 2, 4, 6];
-
-      const startBase = new Date();
-      startBase.setHours(0, 0, 0, 0);
-      if (afterDateYMD) {
-        const [ay, am, ad] = afterDateYMD.split("-").map(Number);
-        if (ay && am && ad) {
-          const afterDt = new Date(ay, am - 1, ad + 1);
-          if (afterDt > startBase) {
-            startBase.setTime(afterDt.getTime());
-          }
-        }
-      }
-
-      // First pass: look for preferred days in weeks with available capacity
-      for (let offset = 0; offset < 90; offset++) {
-        const cand = new Date(startBase);
-        cand.setDate(startBase.getDate() + offset);
-        const ymd = toYMD(cand);
-        const wk = getWeekKey(cand);
-
-        const sameFormatInWeek = activeStories.filter((s) => {
-          if (s.format !== format || !s.uploadDate) return false;
-          const [y, m, d] = s.uploadDate.split("-").map(Number);
-          return getWeekKey(new Date(y, m - 1, d)) === wk;
-        });
-
-        const limit = format === "Short" ? shortLimit : longLimit;
-        if (sameFormatInWeek.length >= limit) continue;
-
-        const sameFormatOnDay = sameFormatInWeek.some((s) => s.uploadDate === ymd);
-        if (sameFormatOnDay) continue;
-
-        if (preferredDays.includes(cand.getDay())) {
-          return ymd;
-        }
-      }
-
-      // Fallback: first open day in any week with capacity
-      for (let offset = 0; offset < 90; offset++) {
-        const cand = new Date(startBase);
-        cand.setDate(startBase.getDate() + offset);
-        const ymd = toYMD(cand);
-        const wk = getWeekKey(cand);
-        const sameFormatInWeek = activeStories.filter((s) => {
-          if (s.format !== format || !s.uploadDate) return false;
-          const [y, m, d] = s.uploadDate.split("-").map(Number);
-          return getWeekKey(new Date(y, m - 1, d)) === wk;
-        });
-        const limit = format === "Short" ? shortLimit : longLimit;
-        if (sameFormatInWeek.length < limit && !sameFormatInWeek.some((s) => s.uploadDate === ymd)) {
-          return ymd;
-        }
-      }
-
-      return toYMD(startBase);
+    (format: VideoFormat, afterDateYMD?: string, owner?: string, excludeId?: string) => {
+      const channel = isAdmin ? owner || (adminViewFilter === "Shuvashish" || adminViewFilter === "Advit" ? adminViewFilter : currentUser) : currentUser;
+      return suggestChannelSlot(state.stories, format, channel, localDateKey(new Date()), afterDateYMD, excludeId);
     },
-    [state.stories, isStoryCompleted]
+    [state.stories, isAdmin, adminViewFilter, currentUser]
   );
 
   const createCompletedStoryToCalendar = useCallback(
     (input: AutoScheduleStoryInput) => {
-      const targetDate = input.scheduledDate || suggestNextSlotDate(input.format);
       const existing = state.stories.find((story) =>
         (isAdmin || (story.createdBy || "Yuvraj") === currentUser) &&
         ((input.existingStoryId && story.id === input.existingStoryId) || (input.blueprintId && story.blueprintId === input.blueprintId))
@@ -393,6 +323,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       const code = existing?.code || input.code || `BP-${String(state.stories.length + 1).padStart(3, "0")}`;
       const now = new Date().toISOString();
       const owner = isAdmin && input.createdBy ? input.createdBy : currentUser;
+      const targetDate = input.scheduledDate || suggestNextSlotDate(input.format, undefined, owner, existing?.id);
 
       const newStory: Story = {
         id: storyId,
