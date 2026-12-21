@@ -78,9 +78,10 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => {
-    if (activeTab === "integrations") {
-      loadIntegrations();
-    }
+    if (activeTab !== "integrations") return;
+    let cancelled = false;
+    queueMicrotask(() => { if (!cancelled) void loadIntegrations(); });
+    return () => { cancelled = true; };
   }, [activeTab, loadIntegrations]);
 
   const handleDisconnectYoutube = async (owner: string) => {
