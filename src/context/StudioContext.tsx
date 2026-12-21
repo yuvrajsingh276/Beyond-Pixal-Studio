@@ -98,6 +98,8 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
     queueMicrotask(() => {
       if (cancelled) return;
       try {
+        const channel = window.sessionStorage.getItem("bps_channel_view");
+        if (channel === "Advit" || channel === "Shuvashish" || channel === "ALL") setAdminViewFilter(channel);
         const raw = window.localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw) as Partial<StudioState>;
@@ -120,6 +122,11 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
     };
   }, []);
+  useEffect(() => {
+    if (!hydrated || !isAdmin) return;
+    try { window.sessionStorage.setItem("bps_channel_view", adminViewFilter); }
+    catch { /* Keep the in-memory selection when storage is unavailable. */ }
+  }, [hydrated, isAdmin, adminViewFilter]);
 
   useEffect(() => {
     if (!hydrated) return;
