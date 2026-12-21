@@ -190,6 +190,7 @@ export interface ProductionAssignment {
 
 export interface BlueprintStory {
   id: string;
+  storyId?: string;
   code: string;
   createdBy?: string;
   title: string;
