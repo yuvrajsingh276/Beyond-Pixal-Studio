@@ -50,6 +50,7 @@ import { BorderGlow, PillNav, SpecularButton } from "@/components/reactbits";
 import { SceneEditorModal } from "./SceneEditorModal";
 import { findStoryForBlueprint, mergeBlueprints, readBlueprints, writeBlueprints } from "@/lib/blueprintStorage";
 import { shiftCalendarMonth } from "@/lib/scheduling";
+import { preferredChannelSlot } from "@/lib/productionInsights";
 
 function formatYMD(d: Date) {
   const y = d.getFullYear();
@@ -530,40 +531,11 @@ export function BlueprintWorkspace() {
   }, [previewMonth]);
 
   const suggestedSlotDates = (() => {
-    const set = new Set<string>();
     const existing = findStoryForBlueprint(state.stories, activeBp);
     const targetOwner = isAdmin ? selectedTargetOwner : currentUser;
-    const activeStories = state.stories.filter((s) => !isStoryCompleted(s.id) && s.id !== existing?.id && (s.createdBy || "Yuvraj") === targetOwner);
-    // Shorts -> Mon(1), Wed(3), Fri(5); Long -> Sun(0), Tue(2), Thu(4), Sat(6) (never Mon/Wed/Fri)
-    const preferredDays = activeBpFormat === "Short" ? [1, 3, 5] : [0, 2, 4, 6];
-    const limit = activeBpFormat === "Short" ? 3 : 1;
-
-    const getWeekKey = (d: Date) => {
-      const start = new Date(d);
-      start.setDate(d.getDate() - d.getDay());
-      return formatYMD(start);
-    };
     const todayStr = formatYMD(new Date());
-
-    for (const cell of previewCells) {
-      if (!cell.inMonth || cell.dateStr < todayStr) continue;
-      const [y, m, d] = cell.dateStr.split("-").map(Number);
-      const dt = new Date(y, m - 1, d);
-      if (!preferredDays.includes(dt.getDay())) continue;
-
-      const wk = getWeekKey(dt);
-      const sameInWeek = activeStories.filter((s) => {
-        if (s.format !== activeBpFormat || !s.uploadDate) return false;
-        const [sy, sm, sd] = s.uploadDate.split("-").map(Number);
-        return getWeekKey(new Date(sy, sm - 1, sd)) === wk;
-      });
-
-      if (sameInWeek.length < limit && !sameInWeek.some((s) => s.uploadDate === cell.dateStr)) {
-        set.add(cell.dateStr);
-      }
-    }
-    set.add(selectedDate);
-    return set;
+    return new Set(previewCells.filter((cell) => cell.inMonth && cell.dateStr >= todayStr &&
+      preferredChannelSlot(state.stories, cell.dateStr, activeBpFormat, targetOwner, existing?.id)).map((cell) => cell.dateStr));
   })();
 
   const openMarkCompleteCalendar = () => {
@@ -577,7 +549,8 @@ export function BlueprintWorkspace() {
     setScheduleError(null);
     const existing = findStoryForBlueprint(state.stories, activeBp);
     if (isAdmin && (existing?.createdBy === "Shuvashish" || existing?.createdBy === "Advit")) setSelectedTargetOwner(existing.createdBy);
-    const next = existing?.uploadDate || suggestNextSlotDate(activeBp.format);
+    const owner = isAdmin ? (existing?.createdBy === "Shuvashish" || existing?.createdBy === "Advit" ? existing.createdBy : selectedTargetOwner) : currentUser;
+    const next = existing?.uploadDate || suggestNextSlotDate(activeBp.format, undefined, owner, existing?.id);
     setSelectedDate(next);
     const [y, m] = next.split("-").map(Number);
     if (y && m) setPreviewMonth(new Date(y, m - 1, 1));
@@ -1841,7 +1814,7 @@ export function BlueprintWorkspace() {
               const existing = state.stories.filter(
                 (s) =>
                   s.uploadDate === cell.dateStr &&
-                  (s.createdBy || "Shuvashish") === targetCalOwner
+                  (s.createdBy || "Yuvraj") === targetCalOwner
               );
               const hasLong = existing.some(
                 (s) => !isStoryCompleted(s.id) && s.format === "Long-form"
@@ -1910,7 +1883,7 @@ export function BlueprintWorkspace() {
               <button
                 type="button"
                 onClick={() => {
-                  const nextDate = suggestNextSlotDate(activeBp.format, selectedDate);
+                  const nextDate = suggestNextSlotDate(activeBp.format, selectedDate, isAdmin ? selectedTargetOwner : currentUser, findStoryForBlueprint(state.stories, activeBp)?.id);
                   setSelectedDate(nextDate);
                   const [ny, nm] = nextDate.split("-").map(Number);
                   if (ny && nm) setPreviewMonth(new Date(ny, nm - 1, 1));

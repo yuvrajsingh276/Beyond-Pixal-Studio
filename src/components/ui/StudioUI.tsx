@@ -5,13 +5,16 @@ import { HardDrive, FlaskConical, X } from "lucide-react";
 
 export function Card({
   children,
+  id,
   className = "",
 }: {
   children: React.ReactNode;
+  id?: string;
   className?: string;
 }) {
   return (
     <div
+      id={id}
       className={`rounded-[20px] border border-[var(--border-card)] bg-[var(--bg-card)] shadow-sm transition-colors ${className}`}
     >
       {children}

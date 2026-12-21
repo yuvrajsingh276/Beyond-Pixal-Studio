@@ -46,6 +46,7 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   assets: FolderOpen,
   publishing: Send,
   analytics: BarChart3,
+  reports: BarChart3,
   team: Users,
   settings: Settings,
   "youtube-analysis": TrendingUp,

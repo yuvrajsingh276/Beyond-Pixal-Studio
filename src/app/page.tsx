@@ -159,7 +159,7 @@ export default function DashboardPage() {
       .sort((a, b) => (a.uploadDate || "").localeCompare(b.uploadDate || ""))[0] ?? null;
   }, [visibleStories, isStoryCompleted]);
 
-  // Current week quota (Sun-Sat containing today) for upcoming videos
+  // Current week quota (Sun-Sat containing today), including completed slots
   const thisWeekStats = useMemo(() => {
     const start = new Date(todayDate);
     start.setDate(todayDate.getDate() - todayDate.getDay());
@@ -168,7 +168,7 @@ export default function DashboardPage() {
     end.setDate(start.getDate() + 6);
     end.setHours(23, 59, 59, 999);
 
-    const active = visibleStories.filter((s) => !isStoryCompleted(s.id) && s.uploadDate);
+    const active = visibleStories.filter((s) => s.uploadDate);
     let shorts = 0;
     let longs = 0;
     for (const s of active) {
@@ -181,7 +181,7 @@ export default function DashboardPage() {
       }
     }
     return { shorts, longs };
-  }, [visibleStories, isStoryCompleted, todayDate]);
+  }, [visibleStories, todayDate]);
 
   const monthCells = useMemo(() => {
     const year = cursorDate.getFullYear();
@@ -313,8 +313,8 @@ export default function DashboardPage() {
             )}
 
             <span className="rounded-full border border-[var(--border-card)] bg-[var(--bg-elevated)] px-3 py-1.5 font-mono text-xs text-[var(--text-muted)]">
-              This Week: <strong className="text-[var(--text-primary)]">{thisWeekStats.shorts}/3</strong> Shorts ·{" "}
-              <strong className="text-[var(--text-primary)]">{thisWeekStats.longs}/1</strong> Long
+              This Week: <strong className="text-[var(--text-primary)]">{thisWeekStats.shorts}{isAdmin && (adminViewFilter === "ALL" || adminViewFilter === "Yuvraj") ? "" : "/3"}</strong> Shorts ·{" "}
+              <strong className="text-[var(--text-primary)]">{thisWeekStats.longs}{isAdmin && (adminViewFilter === "ALL" || adminViewFilter === "Yuvraj") ? "" : "/1"}</strong> Long
             </span>
           </div>
 
