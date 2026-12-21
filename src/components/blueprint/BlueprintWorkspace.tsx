@@ -59,6 +59,9 @@ function formatYMD(d: Date) {
   return `${y}-${m}-${day}`;
 }
 
+// Retain pending edits across channel switches until the cloud acknowledges them.
+const pendingEdits = new Set<string>();
+
 export function BlueprintWorkspace() {
   const { isAdmin, adminViewFilter, currentUser, hydrated } = useStudio();
   const owner = isAdmin ? adminViewFilter : currentUser;
@@ -347,6 +350,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
     }
 
     const deletedId = activeBp.id;
+    pendingEdits.delete(deletedId);
     // Never delete another owner’s similarly named story.
     const matchingStory = findStoryForBlueprint(state.stories, activeBp);
     if (matchingStory) {
@@ -450,7 +454,9 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
       .then((data: { configured?: boolean; blueprints?: BlueprintStory[] | null } | null) => {
         if (cancelled) return;
         if (!data?.configured || !Array.isArray(data.blueprints)) { setBlueprintSaveStatus("error"); return; }
-        const available = mergeBlueprints(data.blueprints, readBlueprints());
+        const local = readBlueprints();
+        const unsaved = new Set(local.filter(b => pendingEdits.has(b.id)).map(b => b.id));
+        const available = mergeBlueprints(data.blueprints.filter(b => !unsaved.has(b.id)), local);
         const query = new URLSearchParams(window.location.search);
         const queryCode = query.get("code");
         const queryBlueprint = query.get("blueprint");
@@ -489,7 +495,8 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
       queueMicrotask(() => { if (!cancelled) setBlueprintSaveStatus(localSaved && !supabaseConnected ? "local" : "error"); });
       return () => { cancelled = true; };
     }
-    const syncable = blueprints.filter(hasBlueprintContent);
+    const syncable = blueprints.filter(b => hasBlueprintContent(b) &&
+      (b.createdBy === channelOwner || (isAdmin && pendingEdits.has(b.id))));
     if (syncable.length === 0) return;
     queueMicrotask(() => { if (!cancelled) setBlueprintSaveStatus("saving"); });
     const timer = setTimeout(() => {
@@ -502,11 +509,14 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
       }).then(async (res) => {
         const result = await res.json();
         if (!res.ok || !result.ok || !result.configured) throw new Error("Blueprint sync failed");
-        if (!cancelled) setBlueprintSaveStatus("saved");
+        if (!cancelled) {
+          syncable.forEach(b => pendingEdits.delete(b.id));
+          setBlueprintSaveStatus("saved");
+        }
       }).catch(() => { if (!cancelled) setBlueprintSaveStatus("error"); });
     }, 600);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [blueprints, bpHydrated, supabaseConnected, blueprintsCloudHydrated, isAdmin, currentUser, blueprintRetry]);
+  }, [blueprints, bpHydrated, supabaseConnected, blueprintsCloudHydrated, isAdmin, currentUser, blueprintRetry, channelOwner]);
 
   const visibleBlueprints = useMemo(() => {
     const list = blueprints.filter(b => b.createdBy === channelOwner);
@@ -518,6 +528,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
 
   const patchBp = (partial: Partial<BlueprintStory>) => {
     if (!canEdit || !activeBp) return;
+    pendingEdits.add(activeBp.id);
     const today = new Date().toISOString().slice(0, 10);
     setBlueprints((prev) => {
       const exists = prev.some((b) => b.id === activeBp.id);
@@ -1528,6 +1539,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                 <button
                   onClick={() => {
                     const tagged = { ...parsedPreview, createdBy: channelOwner };
+                    pendingEdits.add(tagged.id);
                     setBlueprints((prev) => [tagged, ...prev]);
                     setSelectedBpId(tagged.id);
                     setImportOpen(false);
