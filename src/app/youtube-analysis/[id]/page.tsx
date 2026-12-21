@@ -27,6 +27,7 @@ import { getFormatTheme } from "@/lib/formatColors";
 import { scoreYouTubeSeo } from "@/lib/youtubeSeo";
 import { loadSeoSnapshots, saveSeoSnapshot, SeoSnapshot } from "@/lib/youtubeSnapshot";
 import { BlueprintStory } from "@/types/blueprint";
+import { findBlueprintForStory, readBlueprints, writeBlueprints } from "@/lib/blueprintStorage";
 import { VideoFormat } from "@/types/studio";
 import {
   Badge,
@@ -58,7 +59,7 @@ export default function YouTubeVideoDetailPage() {
     ? rawId.slice(6)
     : rawId;
 
-  const { state, hydrated, updateState, currentUser, isAdmin } = useStudio();
+  const { state, hydrated, currentUser, isAdmin, supabaseConnected } = useStudio();
   const requestedOwner =
     typeof window !== "undefined"
       ? new URLSearchParams(window.location.search).get("owner")
@@ -82,7 +83,6 @@ export default function YouTubeVideoDetailPage() {
   const [thumbnail, setThumbnail] = useState("");
   const [privacyStatus, setPrivacyStatus] = useState<"public" | "unlisted" | "private">("private");
   const [stats, setStats] = useState({ views: 0, likes: 0, comments: 0 });
-  const [storyCode, setStoryCode] = useState("");
 
   const [aiLoading, setAiLoading] = useState(false);
   const [aiSuggestion, setAiSuggestion] = useState<SeoSuggestion | null>(null);
@@ -159,22 +159,12 @@ export default function YouTubeVideoDetailPage() {
       let bp: BlueprintStory | null = null;
       if (typeof window !== "undefined") {
         try {
-          const raw = window.localStorage.getItem("bps_blueprints_v1");
-          if (raw) {
-            const list = JSON.parse(raw) as BlueprintStory[];
-            bp =
-              list.find(
-                (b) =>
-                  b.code === st.code ||
-                  b.title.trim().toLowerCase() === st.title.trim().toLowerCase()
-              ) ?? null;
-          }
+          bp = findBlueprintForStory(readBlueprints(), st) ?? null;
         } catch {
           // ignore
         }
       }
   
-      setStoryCode(st.code);
       setFormat(st.format);
       setTitle(bp?.publishing.videoTitle || st.title);
       setDescription(
@@ -248,7 +238,7 @@ export default function YouTubeVideoDetailPage() {
     }
   };
 
-  const handleSaveToQueue = () => {
+  const handleSaveToQueue = async () => {
     const snaps = saveSeoSnapshot({
       videoId: rawId,
       title,
@@ -260,39 +250,31 @@ export default function YouTubeVideoDetailPage() {
     setSnapshots(snaps);
 
     if (!isYtSource) {
-      updateState((prev) => ({
-        ...prev,
-        stories: prev.stories.map((s) =>
-          s.id === entityId
-            ? { ...s, title: title.trim() || s.title, logline: description.slice(0, 240) }
-            : s
-        ),
-      }));
-
-      if (typeof window !== "undefined") {
-        try {
-          const raw = window.localStorage.getItem("bps_blueprints_v1");
-          if (raw) {
-            const list = JSON.parse(raw) as BlueprintStory[];
-            const updated = list.map((b) =>
-              b.code === storyCode || b.title.trim().toLowerCase() === title.trim().toLowerCase()
-                ? {
-                    ...b,
-                    publishing: {
-                      ...b.publishing,
-                      videoTitle: title,
-                      description,
-                      tags: tags.join(", "),
-                    },
-                  }
-                : b
-            );
-            window.localStorage.setItem("bps_blueprints_v1", JSON.stringify(updated));
-          }
-        } catch {
-          // ignore
+      // SEO metadata belongs to the blueprint, not the story title.
+      try {
+        const st = state.stories.find((item) => item.id === entityId);
+        if (!st || (!isAdmin && (st.createdBy || "Yuvraj") !== currentUser)) throw new Error("Story unavailable.");
+        const list = readBlueprints();
+        const bp = findBlueprintForStory(list, st);
+        if (!bp) throw new Error("Linked story blueprint not found. Open the story editor first.");
+        const updated = {
+          ...bp, storyId: st.id, updatedAt: new Date().toISOString(),
+          publishing: { ...bp.publishing, videoTitle: title, description, tags: tags.join(", ") },
+        };
+        writeBlueprints(list.map((b) => b.id === updated.id ? updated : b));
+        if (supabaseConnected) {
+          const res = await fetch("/api/studio/sync", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ blueprints: [updated] }),
+          });
+          const result = await res.json();
+          if (!res.ok || !result.ok || !result.configured) throw new Error("Saved on this device, but cloud save failed. Try again.");
         }
+        setFeedback({ ok: true, msg: supabaseConnected ? "SEO draft saved to cloud." : "SEO draft saved on this device." });
+      } catch (error) {
+        setFeedback({ ok: false, msg: error instanceof Error ? error.message : "Unable to save SEO draft. Try again." });
       }
+      return;
     }
 
     setFeedback({ ok: true, msg: "Saved draft & SEO snapshot!" });
