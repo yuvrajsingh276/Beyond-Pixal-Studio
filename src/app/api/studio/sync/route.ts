@@ -5,6 +5,7 @@ import {
   isSupabaseConfigured,
 } from "@/lib/supabase/server";
 import { readJsonBody } from "@/lib/requestValidation";
+import { isVideoReview, isWorkflowTask, MAX_STORY_TASKS, resolveAdminReview, resolveMemberReview } from "@/lib/productionWorkflow";
 
 export async function GET() {
   const user = await getStudioSessionUser();
@@ -48,7 +49,7 @@ export async function POST(req: Request) {
 
   try {
     const parsedBody = await readJsonBody<{
-      stories?: Array<{ id: string; code: string; title: string; format: string; uploadDate?: string; createdBy?: string; completed?: boolean }>;
+      stories?: Array<{ id: string; code: string; title: string; format: string; uploadDate?: string; createdBy?: string; completed?: boolean; isCompleted?: boolean; videoReview?: unknown; workflowTasks?: unknown }>;
       blueprints?: Array<{ id: string; code: string; title: string; format: string; createdBy?: string }>;
     }>(req, 2 * 1024 * 1024);
     if (!parsedBody.ok) {
@@ -81,6 +82,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Sync records contain invalid fields." }, { status: 400 });
     }
 
+    if (body.stories?.some((story) =>
+      (story.videoReview !== undefined && !isVideoReview(story.videoReview)) ||
+      (story.workflowTasks !== undefined && (!Array.isArray(story.workflowTasks) ||
+        story.workflowTasks.length > MAX_STORY_TASKS || !story.workflowTasks.every(isWorkflowTask) ||
+        story.workflowTasks.some((task) => task.assignee !== "Yuvraj" && task.assignee !== (story.createdBy || user))))
+    )) {
+      return NextResponse.json({ ok: false, error: "Invalid story workflow fields." }, { status: 400 });
+    }
+    const storedReviews = new Map<string, unknown>();
+    const storedTasks = new Map<string, unknown>();
     // Prevent an upsert from taking ownership of another user's existing row.
     if (!isAdmin) {
       if (body.stories?.some((story) => story.createdBy && story.createdBy !== user)) {
@@ -92,13 +103,17 @@ export async function POST(req: Request) {
 
       const storyIds = (body.stories ?? []).map((story) => story.id).filter(Boolean);
       if (storyIds.length) {
-        const { data, error } = await supabase.from("stories").select("id, created_by").in("id", storyIds);
+        const { data, error } = await supabase.from("stories").select("id, created_by, payload").in("id", storyIds);
         if (error) {
           console.error("Story ownership check failed:", error);
           return NextResponse.json({ ok: false, error: "Unable to verify story ownership." }, { status: 500 });
         }
         if (data?.some((row) => row.created_by !== user)) {
           return NextResponse.json({ ok: false, error: "Cannot overwrite a story owned by another user." }, { status: 403 });
+        }
+        for (const row of data ?? []) {
+          storedReviews.set(row.id, row.payload?.videoReview);
+          storedTasks.set(row.id, row.payload?.workflowTasks);
         }
       }
 
@@ -115,13 +130,22 @@ export async function POST(req: Request) {
       }
     }
 
+    if (isAdmin && body.stories?.length) {
+      const ids = body.stories.map((story) => story.id);
+      const { data, error } = await supabase.from("stories").select("id, payload").in("id", ids);
+      if (error) return NextResponse.json({ ok: false, error: "Unable to load existing reviews." }, { status: 500 });
+      for (const row of data ?? []) {
+          storedReviews.set(row.id, row.payload?.videoReview);
+          storedTasks.set(row.id, row.payload?.workflowTasks);
+        }
+    }
     if (body.stories?.length) {
       const rows = body.stories.filter((s) => isAdmin || !s.createdBy || s.createdBy === user).map((s) => ({
         id: s.id, code: s.code || "BP-001", title: s.title || "Untitled",
         format: s.format === "Short" ? "Short" : "Long-form",
         upload_date: s.uploadDate ?? null,
         created_by: isAdmin && s.createdBy ? s.createdBy : user,
-        completed: Boolean(s.completed), payload: { ...s, createdBy: isAdmin && s.createdBy ? s.createdBy : user },
+        completed: Boolean(s.isCompleted ?? s.completed), payload: { ...s, workflowTasks: s.workflowTasks ?? storedTasks.get(s.id), createdBy: isAdmin && s.createdBy ? s.createdBy : user, videoReview: isAdmin ? resolveAdminReview(storedReviews.get(s.id), s.videoReview) : resolveMemberReview(storedReviews.get(s.id), s.videoReview, user) },
         updated_at: new Date().toISOString(),
       }));
       if (rows.length) {
