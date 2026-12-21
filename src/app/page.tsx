@@ -13,7 +13,7 @@ import {
   CalendarPlus,
   ExternalLink,
 } from "lucide-react";
-import { AdminViewFilter, useStudio } from "@/context/StudioContext";
+import { useStudio } from "@/context/StudioContext";
 import { FORMAT_COLOR_THEMES } from "@/lib/formatColors";
 import { createEmptyBlueprint } from "@/data/blueprintSample";
 import { readBlueprints, writeBlueprints } from "@/lib/blueprintStorage";
@@ -46,7 +46,6 @@ export default function DashboardPage() {
     isAdmin,
     currentUser,
     adminViewFilter,
-    setAdminViewFilter,
     isVisibleToViewer,
     createCompletedStoryToCalendar,
     supabaseConnected,
@@ -114,7 +113,6 @@ export default function DashboardPage() {
   const todayYMD = useMemo(() => formatYMD(todayDate), [todayDate]);
 
   const [cursorDate, setCursorDate] = useState<Date>(() => new Date());
-  const [agendaDate, setAgendaDate] = useState("");
   const [formatFilter, setFormatFilter] = useState<"ALL" | "Short" | "Long-form">("ALL");
 
   useEffect(() => {
@@ -207,12 +205,10 @@ export default function DashboardPage() {
     return cells;
   }, [cursorDate]);
 
-  const agendaDays = monthCells.filter((cell) => cell.inMonth && (cell.dateStr === todayYMD || calendarStories.some((story) => story.uploadDate === cell.dateStr)));
 
   const shiftMonth = (dir: -1 | 1) => {
     const next = shiftCalendarMonth(cursorDate, dir);
     setCursorDate(next);
-    setAgendaDate("");
   };
 
   if (!hydrated) {
@@ -300,18 +296,6 @@ export default function DashboardPage() {
                 { key: "Long-form", label: "Long Video" },
               ]}
             />
-            {isAdmin && (
-              <PillNav
-                activeKey={adminViewFilter === "Yuvraj" ? "ALL" : adminViewFilter}
-                onSelect={(k) => setAdminViewFilter(k as AdminViewFilter)}
-                items={[
-                  { key: "ALL", label: "All Channels" },
-                  { key: "Shuvashish", label: "Shuvashish" },
-                  { key: "Advit", label: "Advit" },
-                ]}
-              />
-            )}
-
             <span className="rounded-full border border-[var(--border-card)] bg-[var(--bg-elevated)] px-3 py-1.5 font-mono text-xs text-[var(--text-muted)]">
               This Week: <strong className="text-[var(--text-primary)]">{thisWeekStats.shorts}{isAdmin && (adminViewFilter === "ALL" || adminViewFilter === "Yuvraj") ? "" : "/3"}</strong> Shorts ·{" "}
               <strong className="text-[var(--text-primary)]">{thisWeekStats.longs}{isAdmin && (adminViewFilter === "ALL" || adminViewFilter === "Yuvraj") ? "" : "/1"}</strong> Long
@@ -319,7 +303,7 @@ export default function DashboardPage() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <button type="button" onClick={() => { setCursorDate(new Date(todayDate)); setAgendaDate(""); }} className={secondaryBtnClass}>Today</button>
+            <button type="button" onClick={() => { setCursorDate(new Date(todayDate)); }} className={secondaryBtnClass}>Today</button>
             <button
               onClick={() => shiftMonth(-1)}
               className={secondaryBtnClass + " min-w-11 px-3"}
@@ -360,56 +344,7 @@ export default function DashboardPage() {
         </div>
       </Card>
 
-      {/* Mobile agenda keeps full story titles and touch-friendly actions visible. */}
-      <Card className="space-y-3 p-4 lg:hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-heading text-base font-bold">Monthly agenda</h2>
-          <span className="text-sm text-[var(--text-muted)]">{agendaDays.length} active days</span>
-        </div>
-        <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); if (agendaDate) openDateModal(agendaDate); }}>
-          <div className="min-w-0 flex-1">
-            <label htmlFor="agenda-date" className={labelClass}>Choose a date</label>
-            <input id="agenda-date" type="date" className={inputClass} value={agendaDate} onChange={(event) => setAgendaDate(event.target.value)} />
-          </div>
-          <button type="submit" disabled={!agendaDate} className={primaryBtnClass}><Plus className="h-4 w-4" /> Schedule</button>
-        </form>
-        {agendaDays.length === 0 && <p className="rounded-xl bg-[var(--bg-elevated)] p-4 text-sm text-[var(--text-muted)]">No videos scheduled for this month. Choose a date above to add one.</p>}
-        {agendaDays.map((cell) => {
-          const [year, month, day] = cell.dateStr.split("-").map(Number);
-          const dayStories = calendarStories.filter((story) => story.uploadDate === cell.dateStr);
-          return (
-            <section key={cell.dateStr} className="rounded-xl border border-[var(--border-card)] p-3">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold">
-                  {new Date(year, month - 1, day).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
-                  {cell.dateStr === todayYMD && <span className="ml-2 text-blue-700 dark:text-blue-300">Today</span>}
-                </h3>
-                <button type="button" onClick={() => openDateModal(cell.dateStr)} aria-label={`Schedule story on ${cell.dateStr}`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border-card)] text-blue-700 dark:text-blue-300"><Plus className="h-5 w-5" /></button>
-              </div>
-              {dayStories.length === 0 && <p className="text-sm text-[var(--text-muted)]">Nothing scheduled.</p>}
-              <div className="space-y-2">
-                {dayStories.map((story) => {
-                  const done = isStoryCompleted(story.id);
-                  const theme = FORMAT_COLOR_THEMES[story.format];
-                  return (
-                    <Link key={story.id} href={`/stories/${story.id}`} className={`flex min-h-11 items-center gap-3 rounded-xl border p-3 ${theme.softLinkClass}`}>
-                      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${theme.dotClass}`} aria-hidden="true" />
-                      <div className="min-w-0 flex-1">
-                        <p className="break-words text-sm font-semibold">{story.title}</p>
-                        <p className="mt-1 text-xs text-[var(--text-muted)]">{theme.label} · {done ? "Completed" : cell.dateStr < todayYMD ? "Overdue" : "Scheduled"}</p>
-                      </div>
-                      <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    </Link>
-                  );
-                })}
-              </div>
-            </section>
-          );
-        })}
-      </Card>
-
-      {/* Desktop monthly calendar */}
-      <Card className="hidden p-5 lg:block">
+      <Card className="p-2 sm:p-5">
         <div className="grid grid-cols-7 gap-1 sm:gap-2">
           {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
             <div
@@ -465,11 +400,11 @@ export default function DashboardPage() {
               <div
                 key={cell.dateStr}
 
-                className={`min-h-[60px] sm:min-h-[92px] rounded-xl sm:rounded-2xl border p-1 sm:p-2 transition overflow-hidden hover:ring-2 hover:ring-[#2563EB]/40 ${cellBgClass} ${
+                className={`relative min-w-0 min-h-[60px] sm:min-h-[92px] rounded-xl sm:rounded-2xl border p-1 sm:p-2 transition overflow-hidden hover:ring-2 hover:ring-[#2563EB]/40 ${cellBgClass} ${
                   isToday && isFilledDark ? "ring-2 ring-[#2563EB]" : ""
                 }`}
               >
-                <button type="button" onClick={() => openDateModal(cell.dateStr)} aria-label={`Schedule story on ${cell.dateStr}`} className="flex min-h-8 w-full items-center justify-between gap-0.5 text-left">
+                <button type="button" onClick={() => openDateModal(cell.dateStr)} aria-label={`Schedule story on ${cell.dateStr}`} className="after:absolute after:inset-0 cursor-pointer flex min-h-8 w-full items-center justify-between gap-0.5 text-left">
                   <div className="flex items-center gap-1">
                     <span
                       className={`font-mono text-[10px] sm:text-xs font-bold ${
@@ -520,7 +455,7 @@ export default function DashboardPage() {
                       <Link
                         key={st.id}
                         href={`/stories/${st.id}`}
-                        className={`block w-full text-left rounded-lg sm:rounded-xl px-1 sm:px-2.5 py-0.5 sm:py-1.5 text-xs font-semibold transition ${pillClass}`}
+                        className={`relative z-10 block w-full text-left rounded-lg sm:rounded-xl px-1 sm:px-2.5 py-0.5 sm:py-1.5 text-[10px] sm:text-xs font-semibold transition ${pillClass}`}
                       >
                         <div className="flex items-center gap-1 truncate">
                           {st.format === "Long-form" ? (
@@ -616,7 +551,7 @@ export default function DashboardPage() {
                 </button>
               </div>
 
-              {isAdmin && (
+              {isAdmin && (adminViewFilter === "ALL" || adminViewFilter === "Yuvraj") && (
                 <div>
                   <label className={labelClass}>Assign Story To</label>
                   <div className="grid grid-cols-2 gap-2">
