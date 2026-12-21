@@ -74,7 +74,7 @@ export default function OverviewPage() {
     isStoryCompleted,
   } = useStudio();
 
-  const [nowDate, setNowDate] = useState<Date>(() => new Date());
+  const [nowDate] = useState<Date>(() => new Date());
   const [ytChannels, setYtChannels] = useState<
     Array<{
       owner: string;
@@ -84,7 +84,6 @@ export default function OverviewPage() {
   >([]);
 
   useEffect(() => {
-    setNowDate(new Date());
     fetch("/api/youtube/status?owner=ALL", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
