@@ -14,8 +14,8 @@
   --brand-cobalt-deep: #1E3A8A;
   --brand-emerald: #16A34A;
   --brand-crimson: #DC2626;
-  --format-short: #F97316;
-  --format-short-deep: #EA580C;
+  --format-short: #C2410C;
+  --format-short-deep: #9A3412;
   --format-long: #7C3AED;
   --format-long-deep: #6D28D9;
 }
@@ -192,4 +192,21 @@ input, textarea, select {
 .gk-btn-secondary:focus-visible {
   border-color: rgba(37, 99, 235, 0.45);
   background-color: var(--bg-elevated);
+}
+
+/* Shared keyboard visibility and motion preferences. */
+:where(a, button, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid #2563EB;
+  outline-offset: 3px;
+}
+html.dark :where(a, button, input, textarea, select, [tabindex]):focus-visible {
+  outline-color: #93C5FD;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

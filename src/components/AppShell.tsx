@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -66,6 +66,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useStudio();
   const { logout, user } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileToggleRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileMenuOpen(false);
+        mobileToggleRef.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [mobileMenuOpen]);
   const [channelNames, setChannelNames] = useState<{ Shuvashish: string; Advit: string }>({
     Shuvashish: "YouTube 1",
     Advit: "YouTube 2",
@@ -120,20 +132,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        {/* Current Channel Switcher (Above Overview) */}
+        {/* Channel view Switcher (Above Overview) */}
         <div className="px-3 pt-4 pb-1">
           <div className="rounded-xl border border-[var(--border-card)] bg-[var(--bg-elevated)] p-2.5 space-y-1.5">
             <div className="flex items-center gap-1.5 px-1 text-[10px] font-semibold uppercase tracking-widest text-[var(--text-muted)]/80">
               <Tv className="h-3 w-3 text-[#2563EB]" />
-              Current Channel
+              Channel view
             </div>
             {isAdmin ? (
               <select
-                aria-label="Current Channel"
-                value={selectedChannelOwner}
+                aria-label="Channel view"
+                value={adminViewFilter === "Yuvraj" ? "ALL" : adminViewFilter}
                 onChange={(e) => setAdminViewFilter(e.target.value as AdminViewFilter)}
                 className="w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-2.5 py-2 text-xs font-bold text-[var(--text-primary)] outline-none transition focus:border-[#2563EB]"
               >
+                <option value="ALL">All Channels</option>
                 <option value="Shuvashish">{channelNames.Shuvashish} · Shuvashish</option>
                 <option value="Advit">{channelNames.Advit} · Advit</option>
               </select>
@@ -146,7 +159,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Navigation Links */}
-        <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-5">
+        <nav aria-label="Workspace navigation" className="flex-1 overflow-y-auto px-3 py-3 space-y-5">
           {NAV_GROUPS.map((group) => {
             const items = NAV_ITEMS.filter((i) => i.group === group);
             return (
@@ -162,7 +175,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       <Link
                         key={item.id}
                         href={item.href}
-                        className={`flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition ${
+                        aria-current={active ? "page" : undefined}
+                        className={`flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition ${
                           active
                             ? "bg-[#2563EB]/12 text-[#2563EB] dark:text-[#93C5FD] ring-1 ring-[#2563EB]/30"
                             : "text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
@@ -209,13 +223,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
+            ref={mobileToggleRef}
             onClick={() => setMobileMenuOpen((v) => !v)}
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-card)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-            aria-label="Toggle navigation menu"
+            aria-expanded={mobileMenuOpen}
+            aria-controls="mobile-workspace-menu"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border-card)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
+            aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
           >
             {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
-          <Link href="/" className="flex items-center gap-2 min-w-0">
+          <Link href="/" onClick={() => setMobileMenuOpen(false)} className="flex items-center gap-2 min-w-0">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#2563EB] to-[#1E3A8A]">
               <Sparkles className="h-4 w-4 text-white" />
             </div>
@@ -240,25 +257,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="fixed inset-0 z-30 lg:hidden">
           <div
             className="fixed inset-0 bg-black/50 backdrop-blur-xs"
-            onClick={() => setMobileMenuOpen(false)}
+            onClick={() => { setMobileMenuOpen(false); mobileToggleRef.current?.focus(); }}
           />
-          <div className="relative z-10 mt-16 max-h-[calc(100vh-4rem)] overflow-y-auto border-b border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-4 shadow-2xl">
+          <nav id="mobile-workspace-menu" aria-label="Mobile workspace navigation" className="relative z-10 mt-16 max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-4 shadow-2xl">
             <div className="mb-3 rounded-xl border border-[var(--border-card)] bg-[var(--bg-elevated)] p-2.5 space-y-1.5">
               <div className="flex items-center gap-1.5 px-1 text-[10px] font-semibold uppercase tracking-widest text-[var(--text-muted)]/80">
                 <Tv className="h-3 w-3 text-[#2563EB]" />
-                Current Channel
+                Channel view
               </div>
               {isAdmin ? (
                 <select
-                  aria-label="Current Channel Mobile"
-                  value={selectedChannelOwner}
+                  aria-label="Channel view Mobile"
+                  value={adminViewFilter === "Yuvraj" ? "ALL" : adminViewFilter}
                   onChange={(e) => {
                     setAdminViewFilter(e.target.value as AdminViewFilter);
                     setMobileMenuOpen(false);
+                    mobileToggleRef.current?.focus();
                   }}
                   className="w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-2.5 py-2 text-xs font-bold text-[var(--text-primary)] outline-none"
                 >
-                  <option value="Shuvashish">{channelNames.Shuvashish} · Shuvashish</option>
+                  <option value="ALL">All Channels</option>
+                <option value="Shuvashish">{channelNames.Shuvashish} · Shuvashish</option>
                   <option value="Advit">{channelNames.Advit} · Advit</option>
                 </select>
               ) : (
@@ -282,7 +301,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         <Link
                           key={item.id}
                           href={item.href}
-                          onClick={() => setMobileMenuOpen(false)}
+                        aria-current={active ? "page" : undefined}
+                          onClick={() => { setMobileMenuOpen(false); mobileToggleRef.current?.focus(); }}
                           className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium ${
                             active
                               ? "bg-[#2563EB]/12 text-[#2563EB] dark:text-[#93C5FD]"
@@ -311,7 +331,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 Logout ({user})
               </button>
             </div>
-          </div>
+          </nav>
         </div>
       )}
 
@@ -332,14 +352,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </span>
             )}
             <AnimatedThemeToggler />
-            <button
-              type="button"
-              onClick={logout}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#DC2626]/30 bg-[#DC2626]/10 px-3.5 text-xs font-semibold text-[#DC2626] transition hover:bg-[#DC2626]/20"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              Logout
-            </button>
           </div>
         </header>
 
@@ -354,61 +366,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {children}
         </main>
 
-        {/* Deep Navy Footer Card with Cobalt Radial Glows */}
-        <footer className="mx-auto w-full max-w-6xl px-4 pb-8 sm:px-6 lg:px-8">
-          <div className="relative overflow-hidden rounded-[20px] border border-[#22202B] bg-[#0F172A] dark:bg-[#121118] px-6 py-8 text-slate-200 shadow-xl">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full bg-[#2563EB]/20 blur-3xl"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -bottom-24 -left-24 h-64 w-64 rounded-full bg-[#1E3A8A]/30 blur-3xl"
-            />
-
-            <div className="relative z-10 grid gap-8 md:grid-cols-4">
-              <div className="md:col-span-2 space-y-2.5">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#2563EB] to-[#1E3A8A]">
-                    <Sparkles className="h-4 w-4 text-white" />
-                  </div>
-                  <span className="font-heading text-base font-bold text-white">
-                    Beyond Pixels Studio
-                  </span>
-                </div>
-                <p className="max-w-sm text-xs leading-relaxed text-slate-300/80">
-                  Think Beyond. See in 3D. Private creative operations workspace for planning,
-                  researching, writing, producing, and publishing Hinglish 3D content.
-                </p>
-              </div>
-
-              <div className="space-y-2 text-xs">
-                <div className="font-heading font-semibold uppercase tracking-wider text-slate-400">
-                  Navigation
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Link href="/" className="hover:text-white">Dashboard</Link>
-                  <Link href="/stories" className="hover:text-white">New Story</Link>
-                  <Link href="/completed" className="hover:text-white">Complete Video</Link>
-                </div>
-              </div>
-
-              <div className="space-y-2 text-xs">
-                <div className="font-heading font-semibold uppercase tracking-wider text-slate-400">
-                  Weekly Target
-                </div>
-                <div className="flex flex-col gap-1.5 text-slate-300/85">
-                  <span>3 Shorts / week</span>
-                  <span>1 Long Video / week</span>
-                  <span>Auto-slot scheduling</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="relative z-10 mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4 text-[11px] text-slate-400">
-              <span>© 2026 Beyond Pixels Studio · Local Browser Workspace</span>
-              <span>Privacy · Terms · Supabase Phase 6 Ready</span>
-            </div>
+        <footer className="mx-auto w-full max-w-6xl px-4 pb-6 sm:px-6 lg:px-8">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-card)] pt-4 text-xs text-[var(--text-muted)]">
+            <span>Beyond Pixels Studio</span>
+            <Link href="/settings" className="underline underline-offset-4">Workspace settings</Link>
           </div>
         </footer>
       </div>

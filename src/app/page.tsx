@@ -114,6 +114,7 @@ export default function DashboardPage() {
   const todayYMD = useMemo(() => formatYMD(todayDate), [todayDate]);
 
   const [cursorDate, setCursorDate] = useState<Date>(() => new Date());
+  const [agendaDate, setAgendaDate] = useState("");
   const [formatFilter, setFormatFilter] = useState<"ALL" | "Short" | "Long-form">("ALL");
 
   useEffect(() => {
@@ -206,9 +207,12 @@ export default function DashboardPage() {
     return cells;
   }, [cursorDate]);
 
+  const agendaDays = monthCells.filter((cell) => cell.inMonth && (cell.dateStr === todayYMD || calendarStories.some((story) => story.uploadDate === cell.dateStr)));
+
   const shiftMonth = (dir: -1 | 1) => {
     const next = shiftCalendarMonth(cursorDate, dir);
     setCursorDate(next);
+    setAgendaDate("");
   };
 
   if (!hydrated) {
@@ -224,7 +228,7 @@ export default function DashboardPage() {
     <div className="space-y-3.5">
       <PageHeader
         title="Production Calendar"
-        subtitle="Click any video on the calendar to open its complete detail page."
+        subtitle="Plan upcoming videos, open story details or schedule a new production."
         actions={
           <>
             <Link href="/stories" className={primaryBtnClass}>
@@ -233,7 +237,7 @@ export default function DashboardPage() {
             </Link>
             <Link href="/completed" className={secondaryBtnClass}>
               <CheckCircle2 className="h-4 w-4 text-[#16A34A]" />
-              Complete Video ({completedCount})
+              Completed Videos ({completedCount})
             </Link>
           </>
         }
@@ -298,10 +302,10 @@ export default function DashboardPage() {
             />
             {isAdmin && (
               <PillNav
-                activeKey={adminViewFilter === "ALL" ? "Yuvraj" : adminViewFilter}
+                activeKey={adminViewFilter === "Yuvraj" ? "ALL" : adminViewFilter}
                 onSelect={(k) => setAdminViewFilter(k as AdminViewFilter)}
                 items={[
-                  { key: "Yuvraj", label: "Yuvraj" },
+                  { key: "ALL", label: "All Channels" },
                   { key: "Shuvashish", label: "Shuvashish" },
                   { key: "Advit", label: "Advit" },
                 ]}
@@ -314,20 +318,21 @@ export default function DashboardPage() {
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button type="button" onClick={() => { setCursorDate(new Date(todayDate)); setAgendaDate(""); }} className={secondaryBtnClass}>Today</button>
             <button
               onClick={() => shiftMonth(-1)}
-              className={secondaryBtnClass + " min-h-[38px] px-3"}
+              className={secondaryBtnClass + " min-w-11 px-3"}
               aria-label="Previous month"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
-            <div className="font-heading min-w-[145px] text-center text-sm font-bold text-[var(--text-primary)]">
+            <div className="font-heading flex-1 min-w-[100px] text-center text-sm font-bold text-[var(--text-primary)]">
               {cursorDate.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
             </div>
             <button
               onClick={() => shiftMonth(1)}
-              className={secondaryBtnClass + " min-h-[38px] px-3"}
+              className={secondaryBtnClass + " min-w-11 px-3"}
               aria-label="Next month"
             >
               <ChevronRight className="h-4 w-4" />
@@ -338,25 +343,73 @@ export default function DashboardPage() {
         {/* Color Legend */}
         <div className="flex flex-wrap items-center gap-4 border-t border-[var(--border-card)] pt-2.5 text-[11px] font-medium text-[var(--text-muted)]">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#2563EB]" /> Today (Blue)
+            <span className="h-2.5 w-2.5 rounded-full bg-[#2563EB]" /> Today
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className={`h-2.5 w-2.5 rounded-full ${FORMAT_COLOR_THEMES["Long-form"].dotClass}`} /> Long-form
           </span>
           <span className="hidden sm:inline-flex items-center gap-1.5">
-            <span className={`h-2.5 w-2.5 rounded-full ${FORMAT_COLOR_THEMES["Long-form"].dotClass}`} /> Upcoming Long Video (Purple)
+            <span className={`h-2.5 w-2.5 rounded-full ${FORMAT_COLOR_THEMES.Short.dotClass}`} /> Short
           </span>
           <span className="hidden sm:inline-flex items-center gap-1.5">
-            <span className={`h-2.5 w-2.5 rounded-full ${FORMAT_COLOR_THEMES.Short.dotClass}`} /> Upcoming Short Video (Orange)
+            <span className="h-2.5 w-2.5 rounded-full bg-[#DC2626]" /> Past completed
           </span>
           <span className="hidden sm:inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#DC2626]" /> Past Completed (Red)
-          </span>
-          <span className="hidden sm:inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-slate-400 dark:bg-slate-600" /> Completed (Grey)
+            <span className="h-2.5 w-2.5 rounded-full bg-slate-400 dark:bg-slate-600" /> Completed
           </span>
         </div>
       </Card>
 
-      {/* Complete Monthly Calendar Grid (Same on Mobile & Desktop) */}
-      <Card className="p-2.5 sm:p-5">
+      {/* Mobile agenda keeps full story titles and touch-friendly actions visible. */}
+      <Card className="space-y-3 p-4 lg:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-heading text-base font-bold">Monthly agenda</h2>
+          <span className="text-sm text-[var(--text-muted)]">{agendaDays.length} active days</span>
+        </div>
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); if (agendaDate) openDateModal(agendaDate); }}>
+          <div className="min-w-0 flex-1">
+            <label htmlFor="agenda-date" className={labelClass}>Choose a date</label>
+            <input id="agenda-date" type="date" className={inputClass} value={agendaDate} onChange={(event) => setAgendaDate(event.target.value)} />
+          </div>
+          <button type="submit" disabled={!agendaDate} className={primaryBtnClass}><Plus className="h-4 w-4" /> Schedule</button>
+        </form>
+        {agendaDays.length === 0 && <p className="rounded-xl bg-[var(--bg-elevated)] p-4 text-sm text-[var(--text-muted)]">No videos scheduled for this month. Choose a date above to add one.</p>}
+        {agendaDays.map((cell) => {
+          const [year, month, day] = cell.dateStr.split("-").map(Number);
+          const dayStories = calendarStories.filter((story) => story.uploadDate === cell.dateStr);
+          return (
+            <section key={cell.dateStr} className="rounded-xl border border-[var(--border-card)] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold">
+                  {new Date(year, month - 1, day).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
+                  {cell.dateStr === todayYMD && <span className="ml-2 text-blue-700 dark:text-blue-300">Today</span>}
+                </h3>
+                <button type="button" onClick={() => openDateModal(cell.dateStr)} aria-label={`Schedule story on ${cell.dateStr}`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border-card)] text-blue-700 dark:text-blue-300"><Plus className="h-5 w-5" /></button>
+              </div>
+              {dayStories.length === 0 && <p className="text-sm text-[var(--text-muted)]">Nothing scheduled.</p>}
+              <div className="space-y-2">
+                {dayStories.map((story) => {
+                  const done = isStoryCompleted(story.id);
+                  const theme = FORMAT_COLOR_THEMES[story.format];
+                  return (
+                    <Link key={story.id} href={`/stories/${story.id}`} className={`flex min-h-11 items-center gap-3 rounded-xl border p-3 ${theme.softLinkClass}`}>
+                      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${theme.dotClass}`} aria-hidden="true" />
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-sm font-semibold">{story.title}</p>
+                        <p className="mt-1 text-xs text-[var(--text-muted)]">{theme.label} · {done ? "Completed" : cell.dateStr < todayYMD ? "Overdue" : "Scheduled"}</p>
+                      </div>
+                      <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    </Link>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })}
+      </Card>
+
+      {/* Desktop monthly calendar */}
+      <Card className="hidden p-5 lg:block">
         <div className="grid grid-cols-7 gap-1 sm:gap-2">
           {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
             <div
@@ -411,21 +464,12 @@ export default function DashboardPage() {
             return (
               <div
                 key={cell.dateStr}
-                role="button"
-                tabIndex={0}
-                onClick={() => openDateModal(cell.dateStr)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    openDateModal(cell.dateStr);
-                  }
-                }}
-                title="Click to add or view stories on this date"
-                className={`min-h-[60px] sm:min-h-[92px] rounded-xl sm:rounded-2xl border p-1 sm:p-2 transition overflow-hidden cursor-pointer hover:ring-2 hover:ring-[#2563EB]/40 ${cellBgClass} ${
+
+                className={`min-h-[60px] sm:min-h-[92px] rounded-xl sm:rounded-2xl border p-1 sm:p-2 transition overflow-hidden hover:ring-2 hover:ring-[#2563EB]/40 ${cellBgClass} ${
                   isToday && isFilledDark ? "ring-2 ring-[#2563EB]" : ""
                 }`}
               >
-                <div className="flex items-center justify-between gap-0.5">
+                <button type="button" onClick={() => openDateModal(cell.dateStr)} aria-label={`Schedule story on ${cell.dateStr}`} className="flex min-h-8 w-full items-center justify-between gap-0.5 text-left">
                   <div className="flex items-center gap-1">
                     <span
                       className={`font-mono text-[10px] sm:text-xs font-bold ${
@@ -461,7 +505,7 @@ export default function DashboardPage() {
                       Today
                     </span>
                   )}
-                </div>
+                </button>
 
                 <div className="mt-1 sm:mt-2 space-y-1">
                   {dayStories.map((st) => {
@@ -476,8 +520,7 @@ export default function DashboardPage() {
                       <Link
                         key={st.id}
                         href={`/stories/${st.id}`}
-                        onClick={(e) => e.stopPropagation()}
-                        className={`block w-full text-left rounded-lg sm:rounded-xl px-1 sm:px-2.5 py-0.5 sm:py-1.5 text-[9px] sm:text-[11px] font-semibold transition ${pillClass}`}
+                        className={`block w-full text-left rounded-lg sm:rounded-xl px-1 sm:px-2.5 py-0.5 sm:py-1.5 text-xs font-semibold transition ${pillClass}`}
                       >
                         <div className="flex items-center gap-1 truncate">
                           {st.format === "Long-form" ? (
@@ -485,7 +528,7 @@ export default function DashboardPage() {
                           ) : (
                             <Smartphone className="hidden sm:inline h-3 w-3 shrink-0" />
                           )}
-                          <span className={`truncate ${done ? "line-through" : ""}`}>
+                          <span className={`truncate ${done ? "line-through" : ""}`} title={`${st.title} — ${done ? "Completed" : isPast ? "Overdue" : "Scheduled"}`}>
                             {st.title}
                           </span>
                         </div>
@@ -548,7 +591,8 @@ export default function DashboardPage() {
                 <button
                   type="button"
                   onClick={() => setQuickFormat("Short")}
-                  className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full border text-xs font-bold transition ${
+                  aria-pressed={quickFormat === "Short"}
+                  className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border text-xs font-bold transition ${
                     quickFormat === "Short"
                       ? FORMAT_COLOR_THEMES.Short.activePillClass
                       : `border-[var(--border-card)] bg-[var(--bg-elevated)] ${FORMAT_COLOR_THEMES.Short.inactiveHoverClass}`
@@ -560,7 +604,8 @@ export default function DashboardPage() {
                 <button
                   type="button"
                   onClick={() => setQuickFormat("Long-form")}
-                  className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full border text-xs font-bold transition ${
+                  aria-pressed={quickFormat === "Long-form"}
+                  className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border text-xs font-bold transition ${
                     quickFormat === "Long-form"
                       ? FORMAT_COLOR_THEMES["Long-form"].activePillClass
                       : `border-[var(--border-card)] bg-[var(--bg-elevated)] ${FORMAT_COLOR_THEMES["Long-form"].inactiveHoverClass}`
@@ -580,7 +625,8 @@ export default function DashboardPage() {
                         key={member}
                         type="button"
                         onClick={() => setQuickOwner(member)}
-                        className={`inline-flex min-h-[40px] items-center justify-center rounded-full border text-xs font-bold transition ${
+                        aria-pressed={quickOwner === member}
+                        className={`inline-flex min-h-11 items-center justify-center rounded-full border text-xs font-bold transition ${
                           quickOwner === member
                             ? "border-[#2563EB] bg-[#2563EB] text-white shadow-sm"
                             : "border-[var(--border-card)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -594,8 +640,9 @@ export default function DashboardPage() {
               )}
 
               <div>
-                <label className={labelClass}>Story Title</label>
+                <label htmlFor="quick-story-title" className={labelClass}>Story Title</label>
                 <input
+                  id="quick-story-title"
                   autoFocus
                   className={inputClass + " font-heading font-semibold"}
                   placeholder="Enter video title..."
@@ -605,8 +652,9 @@ export default function DashboardPage() {
               </div>
 
               <div>
-                <label className={labelClass}>Concept / Notes (Optional)</label>
+                <label htmlFor="quick-story-notes" className={labelClass}>Concept / Notes (Optional)</label>
                 <textarea
+                  id="quick-story-notes"
                   rows={2}
                   className={inputClass + " min-h-[72px] text-xs"}
                   placeholder="Short idea or production notes..."

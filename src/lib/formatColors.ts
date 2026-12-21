@@ -22,22 +22,22 @@ export const FORMAT_COLOR_THEMES: Record<VideoFormat, FormatColorTheme> = {
     isShort: true,
     label: "Short Video",
     shortLabel: "Short",
-    hex: "#F97316",
+    hex: "#C2410C",
     dotClass: "bg-[var(--format-short)]",
     solidCellClass:
       "border-[var(--format-short)] bg-[var(--format-short)] text-white shadow-md shadow-orange-500/20",
     activePillClass:
       "border-[var(--format-short)] bg-[var(--format-short)] text-white shadow-md shadow-orange-500/25",
     badgeClass:
-      "border-orange-500/40 bg-orange-500/12 text-orange-600 dark:text-orange-300",
+      "border-orange-500/40 bg-orange-500/12 text-orange-800 dark:text-orange-300",
     softCardClass: "border border-orange-500/35 bg-orange-500/[0.04]",
     softLinkClass:
       "border-orange-500/35 bg-orange-500/10 hover:border-[var(--format-short)]",
-    accentTextClass: "text-orange-600 dark:text-orange-300",
-    stepBadgeClass: "bg-orange-500/15 text-orange-600 dark:text-orange-300",
+    accentTextClass: "text-orange-800 dark:text-orange-300",
+    stepBadgeClass: "bg-orange-500/15 text-orange-800 dark:text-orange-300",
     datePillClass: "bg-[var(--format-short)] text-white",
     inactiveHoverClass:
-      "text-[var(--text-muted)] hover:text-orange-600 dark:hover:text-orange-300",
+      "text-[var(--text-muted)] hover:text-orange-800 dark:hover:text-orange-300",
   },
   "Long-form": {
     isShort: false,

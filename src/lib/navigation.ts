@@ -22,8 +22,8 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     id: "dashboard",
-    label: "Dashboard",
-    shortLabel: "Dashboard",
+    label: "Production Calendar",
+    shortLabel: "Calendar",
     href: "/",
     group: "Workspace",
     description: "Complete calendar with today & upcoming videos",
@@ -38,7 +38,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     id: "completed",
-    label: "Complete Video",
+    label: "Completed Videos",
     shortLabel: "Complete",
     href: "/completed",
     group: "Workspace",
