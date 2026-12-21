@@ -1,0 +1,30 @@
+{
+  "name": "Beyond Pixels Studio - Temporary QA",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "24"
+    }
+  },
+  "forwardPorts": [
+    3000
+  ],
+  "portsAttributes": {
+    "3000": {
+      "label": "Beyond Pixels Studio Preview",
+      "onAutoForward": "openBrowser"
+    }
+  },
+  "otherPortsAttributes": {
+    "onAutoForward": "ignore"
+  },
+  "postCreateCommand": "npm ci",
+  "postStartCommand": "bash .devcontainer/start-preview.sh",
+  "customizations": {
+    "codespaces": {
+      "openFiles": [
+        ".devcontainer/PREVIEW.md"
+      ]
+    }
+  }
+}
