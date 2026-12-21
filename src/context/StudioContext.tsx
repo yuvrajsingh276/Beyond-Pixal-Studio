@@ -4,6 +4,9 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import { ContentPillar, Story, StudioState, UserRole, VideoFormat } from "@/types/studio";
 import { INITIAL_STUDIO_STATE } from "@/data/sampleData";
 import { useAuth } from "@/components/AuthGate";
+import type { BlueprintStory } from "@/types/blueprint";
+import { mergeBlueprints, readBlueprints, writeBlueprints } from "@/lib/blueprintStorage";
+import { applyScheduledStory } from "@/lib/scheduling";
 
 const STORAGE_KEY = "beyond_pixels_studio_v3";
 
@@ -25,6 +28,9 @@ export interface AutoScheduleStoryInput {
   notes: string;
   scheduledDate?: string;
   createdBy?: string;
+  blueprintId?: string;
+  existingStoryId?: string;
+  code?: string;
 }
 
 interface StudioContextValue {
@@ -34,7 +40,7 @@ interface StudioContextValue {
   logActivity: (action: string, module: string, target: string) => void;
   addIdeaWithCalendar: (input: QuickIdeaInput) => string;
   suggestNextSlotDate: (format: VideoFormat, afterDateYMD?: string) => string;
-  createCompletedStoryToCalendar: (input: AutoScheduleStoryInput) => { storyId: string; date: string };
+  createCompletedStoryToCalendar: (input: AutoScheduleStoryInput) => { storyId: string; date: string; code: string };
   setEpisodeCompleted: (storyId: string, completed: boolean) => void;
   setStoryProductionStep: (storyId: string, step: number) => void;
   deleteStory: (storyId: string) => void;
@@ -52,6 +58,8 @@ interface StudioContextValue {
   setAdminViewFilter: (filter: AdminViewFilter) => void;
   isVisibleToViewer: (createdBy?: string) => boolean;
   supabaseConnected: boolean;
+  storySyncStatus: "checking" | "local" | "saving" | "saved" | "error";
+  retryStorySync: () => void;
 }
 
 const StudioContext = createContext<StudioContextValue | null>(null);
@@ -79,6 +87,9 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<StudioState>(EMPTY_STATE);
   const [hydrated, setHydrated] = useState(false);
   const [supabaseConnected, setSupabaseConnected] = useState(false);
+  const [storySyncStatus, setStorySyncStatus] = useState<StudioContextValue["storySyncStatus"]>("checking");
+  const [syncRetry, setSyncRetry] = useState(0);
+  const retryStorySync = useCallback(() => setSyncRetry((n) => n + 1), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -113,7 +124,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
-      // Handle quota exceeded gracefully
+      queueMicrotask(() => setStorySyncStatus("error"));
     }
   }, [state, hydrated]);
 
@@ -123,16 +134,23 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
 
     fetch("/api/supabase/status")
-      .then((r) => r.json())
+      .then((r) => { if (!r.ok) throw new Error("Connection check failed"); return r.json(); })
       .then(async (status: { connected?: boolean }) => {
-        if (cancelled || !status?.connected) return;
+        if (cancelled) return;
+        if (!status?.connected) { setStorySyncStatus("local"); return; }
         const syncRes = await fetch("/api/studio/sync", { cache: "no-store" });
-        if (!syncRes.ok || cancelled) return;
+        if (cancelled) return;
+        if (!syncRes.ok) throw new Error("Cloud read failed");
         const syncData = (await syncRes.json()) as {
           configured?: boolean;
           stories?: Story[] | null;
+          blueprints?: BlueprintStory[] | null;
         };
         if (!cancelled && syncData?.configured && Array.isArray(syncData.stories)) {
+          if (Array.isArray(syncData.blueprints)) {
+            try { writeBlueprints(mergeBlueprints(syncData.blueprints, readBlueprints())); }
+            catch { setStorySyncStatus("error"); }
+          }
           setState((prev) => ({
             ...prev,
             stories: syncData.stories as Story[],
@@ -140,10 +158,12 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
           // Enable cloud writes only after the first cloud read completes. This prevents
           // stale localStorage from overwriting the server copy during initial hydration.
           setSupabaseConnected(true);
+        } else if (!cancelled) {
+          setStorySyncStatus("error");
         }
       })
       .catch(() => {
-        // Stay on local storage when offline or unconfigured
+        if (!cancelled) setStorySyncStatus("error");
       });
 
     return () => {
@@ -154,6 +174,8 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
   // Sync stories to Supabase when connected
   useEffect(() => {
     if (!hydrated || !supabaseConnected || !user) return;
+    let cancelled = false;
+    queueMicrotask(() => { if (!cancelled) setStorySyncStatus("saving"); });
     const timer = setTimeout(() => {
       fetch("/api/studio/sync", {
         method: "POST",
@@ -164,17 +186,19 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
             : state.stories.filter((story) => (story.createdBy || "Yuvraj") === currentUser),
         }),
       })
-        .then((res) => {
-          if (!res.ok) {
-            console.error("Studio stories sync failed with status:", res.status);
-          }
+        .then(async (res) => {
+          if (!res.ok) throw new Error("Story sync failed");
+          const result = await res.json();
+          if (!result.ok || !result.configured) throw new Error("Cloud sync unavailable");
+          if (!cancelled) setStorySyncStatus("saved");
         })
         .catch((err) => {
           console.error("Studio stories sync error:", err);
+          if (!cancelled) setStorySyncStatus("error");
         });
     }, 500);
-    return () => clearTimeout(timer);
-  }, [state.stories, hydrated, supabaseConnected, user, isAdmin, currentUser]);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [state.stories, hydrated, supabaseConnected, user, isAdmin, currentUser, syncRetry]);
 
   const updateState = useCallback(
     (
@@ -361,13 +385,18 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
   const createCompletedStoryToCalendar = useCallback(
     (input: AutoScheduleStoryInput) => {
       const targetDate = input.scheduledDate || suggestNextSlotDate(input.format);
-      const storyId = uid("story");
-      const code = `BP-${String(state.stories.length + 1).padStart(3, "0")}`;
+      const existing = state.stories.find((story) =>
+        (isAdmin || (story.createdBy || "Yuvraj") === currentUser) &&
+        ((input.existingStoryId && story.id === input.existingStoryId) || (input.blueprintId && story.blueprintId === input.blueprintId))
+      );
+      const storyId = existing?.id || (input.blueprintId ? `story-${input.blueprintId}` : uid("story"));
+      const code = existing?.code || input.code || `BP-${String(state.stories.length + 1).padStart(3, "0")}`;
       const now = new Date().toISOString();
       const owner = isAdmin && input.createdBy ? input.createdBy : currentUser;
 
       const newStory: Story = {
         id: storyId,
+        blueprintId: input.blueprintId,
         code,
         title: input.title.trim(),
         pillar: "What If?",
@@ -420,11 +449,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       };
 
       updateState(
-        (prev) => ({
-          ...prev,
-          stories: [newStory, ...prev.stories],
-          calendar: [calEvent, ...prev.calendar],
-        }),
+        (prev) => applyScheduledStory(prev, newStory, calEvent, isAdmin, currentUser),
         {
           action: `Scheduled ${input.format} "${newStory.title}" on ${targetDate}`,
           module: "New Story",
@@ -432,25 +457,9 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         }
       );
 
-      if (supabaseConnected) {
-        fetch("/api/studio/sync", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ stories: [newStory] }),
-        })
-          .then((res) => {
-            if (!res.ok) {
-              console.error("Immediate story schedule sync failed:", res.status);
-            }
-          })
-          .catch((err) => {
-            console.error("Immediate story schedule sync error:", err);
-          });
-      }
-
-      return { storyId, date: targetDate };
+      return { storyId, date: targetDate, code };
     },
-    [currentUser, isAdmin, state.stories.length, state.strategy.targetAudience, state.strategy.voiceStyle, suggestNextSlotDate, supabaseConnected, updateState]
+    [currentUser, isAdmin, state.stories, state.strategy.targetAudience, state.strategy.voiceStyle, suggestNextSlotDate, updateState]
   );
 
   const addIdeaWithCalendar = useCallback(
@@ -699,6 +708,8 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       setAdminViewFilter,
       isVisibleToViewer,
       supabaseConnected,
+      storySyncStatus,
+      retryStorySync,
     }),
     [
       state,
@@ -725,6 +736,8 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       setAdminViewFilter,
       isVisibleToViewer,
       supabaseConnected,
+      storySyncStatus,
+      retryStorySync,
     ]
   );
 
