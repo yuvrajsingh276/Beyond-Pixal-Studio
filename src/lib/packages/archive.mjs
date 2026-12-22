@@ -1,5 +1,5 @@
 import {inflateSync,zipSync,strToU8} from "fflate";
-import {check,safe,parseStory,markdown,categories,idPattern,text} from "./core.mjs";
+import {check,safe,parseStory,markdown,categories,idPattern} from "./core.mjs";
 
 const MB=1024*1024;
 export const maxFile=24*MB,maxTotal=64*MB;

@@ -307,6 +307,27 @@ try {
   await page.getByRole("button",{name:"Account security",exact:true}).click();
   await visible(page.getByLabel("Current Password"));
   assert.equal(await page.getByRole("button",{name:"Reset to Default"}).count(),0);
+  assert.equal((await page.request.get(base+"/api/packages?owner=Shuvashish")).status(),403);
+  await page.setViewportSize({width:360,height:800});
+  await go("/import-story");
+  await page.getByRole("button",{name:"Try example"}).click();
+  await heading("Import Preview");
+  await visible(page.getByText(/10 shots/));
+  await page.screenshot({path:artifacts+"/package-mobile.png",fullPage:true});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Import preview overflow");
+  await page.getByRole("button",{name:"Confirm Import"}).click();
+  await visible(page.getByText(/Import complete/));
+  await page.setViewportSize({width:1280,height:900});
+  await page.reload();
+  await visible(page.getByText("The Broken Coffee Machine",{exact:true}));
+  await page.screenshot({path:artifacts+"/package-desktop.png",fullPage:true});
+  const zip=page.waitForEvent("download");
+  await page.getByRole("button",{name:"Export complete project"}).click();
+  await page.getByLabel("Choose story files").setInputFiles(await (await zip).path().then(async path=>({name:"episode.zip",mimeType:"application/zip",buffer:await (await import("node:fs/promises")).readFile(path)})));
+  await visible(page.getByText(/already been imported/));
+  await go("/production");
+  await visible(page.getByText("The Broken Coffee Machine",{exact:true}).first());
+  console.log("PASS: mobile import, persistence, desktop export, duplicate reimport, channel permissions");
   assert.deepEqual(errors,[],"Unexpected browser runtime errors");
   console.log("PASS: authentication, mobile calendar/modal, task persistence, review, Kanban, reports, completed archive and member UI/API permissions");
 } catch (error) {

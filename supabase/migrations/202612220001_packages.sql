@@ -31,6 +31,10 @@ do $$ declare t text; begin
  end loop;
 end $$;
 
+create table public.production_stages(id uuid primary key default gen_random_uuid(),owner text,project text,files jsonb,created_at timestamptz default now());
+alter table public.production_stages enable row level security;
+revoke all on public.production_stages from public,anon,authenticated;
+grant select,insert,delete on public.production_stages to service_role;
 create function public.commit_production(o text,d jsonb,r integer,s jsonb,b jsonb,files jsonb,os jsonb,ob jsonb)
 returns void language plpgsql security invoker set search_path=public,pg_temp as $$
 declare p text:=d->>'project_id'; ep text:=d->>'story_id'; lastrow production_revisions; x jsonb; refs_in jsonb;

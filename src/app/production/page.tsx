@@ -142,8 +142,9 @@ export default function ProductionWorkspacePage() {
   if (!hydrated) return <p role="status" className="p-4 text-sm">Loading production workspace…</p>;
   return (
     <div className="space-y-4">
-      <PageHeader title="Production Workspace" subtitle="Plan, assign and review videos." actions={<div className="calendar-actions flex gap-2">
+      <PageHeader title="Production Workspace" subtitle="Plan, assign and review videos." actions={<div className="flex flex-wrap gap-2">
         <Link href="/stories" className={primaryBtnClass}><Plus className="h-4 w-4"/>New Story</Link>
+          <Link href="/import-story" className={secondaryBtnClass}>Import Story</Link>
         <Link className={secondaryBtnClass} href="/completed">Completed ({visible.length-active})</Link>
       </div>}/>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

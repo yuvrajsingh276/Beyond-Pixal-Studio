@@ -194,6 +194,7 @@ export default function OverviewPage() {
             <Plus className="h-4 w-4" />
             New Story
           </Link>
+          <Link href="/import-story" className={secondaryBtnClass}>Import Story</Link>
           <Link href="/" className={secondaryBtnClass}>
             Open Calendar
           </Link>

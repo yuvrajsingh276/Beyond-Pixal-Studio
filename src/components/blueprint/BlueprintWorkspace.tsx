@@ -796,6 +796,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                 New Story
               </button>
             )}
+          <Link href="/import-story" className={secondaryBtnClass}>Import Story</Link>
             {canEdit && (
               <button
                 onClick={() => {
