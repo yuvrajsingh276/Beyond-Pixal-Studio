@@ -319,7 +319,7 @@ try {
   await visible(page.getByText(/Import complete/));
   await page.setViewportSize({width:1280,height:900});
   await page.reload();
-  await visible(page.getByText("The Broken Coffee Machine",{exact:true}));
+  await heading("The Broken Coffee Machine");
   await page.screenshot({path:artifacts+"/package-desktop.png",fullPage:true});
   const zip=page.waitForEvent("download");
   await page.getByRole("button",{name:"Export complete project"}).click();
