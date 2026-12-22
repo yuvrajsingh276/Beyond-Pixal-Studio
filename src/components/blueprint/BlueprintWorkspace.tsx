@@ -646,6 +646,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
       if (data?.ok && data.story) {
         const gen = data.story;
         const generated = newDraft("BP-" + String(blueprints.length+1).padStart(3,"0"), channelOwner, aiFormat);
+        generated.productionType = activeBp.productionType;
         const partId = generated.parts[0].id;
         const newScenes: BlueprintScene[] = (gen.scenes || []).map(
           (
@@ -1529,7 +1530,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
               setBlueprints(prev=>[backup,...prev]);
               patchBp({...preview,id:activeBp.id,code:activeBp.code,createdAt:activeBp.createdAt});
               setSection("Concept"); setAiPrompt(""); closeAI();
-            }}>Replace with backup</button>}
+            }}>Replace draft &amp; keep backup</button>}
             <button className={secondaryBtnClass} onClick={()=>setPreview(null)}>Edit prompt</button>
           </div>
         </div> : <form onSubmit={handleGenerateWithAI} className="space-y-4">

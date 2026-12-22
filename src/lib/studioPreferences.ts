@@ -19,5 +19,5 @@ export function newDraft(code: string, owner: string, format?: VideoFormat) {
   const draft = createEmptyBlueprint(code, format ?? prefs.format, owner);
   draft.publishing.hashtags = prefs.hashtags;
   draft.publishing.playlist = prefs.playlist;
-  return draft;
+  return { ...draft, initialPublishingDefaults: { hashtags: prefs.hashtags, playlist: prefs.playlist } };
 }

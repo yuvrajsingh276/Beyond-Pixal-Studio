@@ -71,3 +71,14 @@ test("retain thumbnail-only and hashtag-only drafts in their own channel", () =>
     assert.equal(chooseDraft([draft],"Shuvashish",""),undefined);
   }
 });
+
+test("channel defaults alone do not count as draft edits", () => {
+  for (const defaults of [{ hashtags: "", playlist: "" }, { hashtags: "#art", playlist: "Art" }]) {
+    const draft = blueprint("blank", "", "Advit", { initialPublishingDefaults: defaults, publishing: { ...defaults } });
+    assert.equal(hasBlueprintContent(draft), false);
+    draft.publishing.playlist = "Shorts";
+    assert.equal(hasBlueprintContent(draft), true);
+    draft.publishing = { ...defaults, hashtags: "#motion" };
+    assert.equal(hasBlueprintContent(draft), true);
+  }
+});
