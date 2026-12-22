@@ -3,7 +3,9 @@ package studio.beyondpixal.mobile;
 import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
-import android.webkit.WebView;
+import android.webkit.*;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 // Compiled only into the disposable emulator fixture, never the downloadable APK.
@@ -23,8 +25,12 @@ final class PickerSmoke {
             || StudioActivity.selectedFiles(null,true)!=null
             || StudioActivity.selectedFiles(new Intent().setData(Uri.parse("file:///test")),true)!=null)
             throw new AssertionError("Unexpected file result");
-        web.loadDataWithBaseURL("https://beyond-pixal-studio.vercel.app/",
-            "<meta name='viewport' content='width=device-width'><h1>Picker ready</h1><input style='width:100%;height:80px' type=file multiple>",
-            "text/html","UTF-8",null);
+        final String html="<meta name='viewport' content='width=device-width'><h1>Picker ready</h1><input style='width:100%;height:50px' type=file multiple>";
+        web.setWebViewClient(new WebViewClient(){
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request){
+                return new WebResourceResponse("text/html","UTF-8",new ByteArrayInputStream(html.getBytes(StandardCharsets.UTF_8)));
+            }
+        });
+        web.loadUrl("https://beyond-pixal-studio.vercel.app/");
     }
 }
