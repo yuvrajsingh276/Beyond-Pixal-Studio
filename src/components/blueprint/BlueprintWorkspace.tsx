@@ -782,6 +782,8 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
     id: "editor-" + name,
     className: "scroll-mt-24 min-w-0 lg:col-span-6 " + (section === name ? "block" : "hidden lg:block"),
   });
+  const wordCount = activeBp.script.fullNarration.trim().match(/\S+/g)?.length ?? 0;
+  const seconds = Math.round(wordCount * 60 / 130);
   const titleInvalid = invalidTitleId === activeBp.id && !activeBp.title.trim();
   const stepIndex = steps.findIndex(step => step.name === section);
   const moveToSection = (name: string) => {
@@ -1033,25 +1035,15 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
             <div className="flex items-center gap-2">
               <Mic className="h-4 w-4 text-[#2769E8]" />
               <h2 className="font-heading text-base font-bold text-[var(--text-primary)]">
-                Pura Narration (Full Script)
+                Narration
               </h2>
             </div>
-            <div className="flex items-center gap-3 text-[11px]">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
               <span className="font-mono text-[var(--text-muted)]">
-                {activeBp.script.fullNarration.trim()
-                  ? activeBp.script.fullNarration.trim().split(/\s+/).length
-                  : 0}{" "}
-                words · ~
-                {Math.max(
-                  1,
-                  Math.round(
-                    (activeBp.script.fullNarration.trim().split(/\s+/).length || 0) / 130
-                  )
-                )}{" "}
-                min
+                {wordCount} {wordCount === 1 ? "word" : "words"} · {wordCount ? "~" : ""}{Math.floor(seconds / 60)}m {seconds % 60}s
               </span>
-              <span className="text-[#16A34A] dark:text-emerald-400 font-medium">
-                ● Autosaved
+              <span className={blueprintSaveStatus === "error" ? "text-red-700 dark:text-red-300" : "text-[var(--text-muted)]"}>
+                {{local: "On device", loading: "Loading…", saving: "Saving…", saved: "Cloud saved", error: "Check sync"}[blueprintSaveStatus]}
               </span>
             </div>
           </div>
@@ -1074,7 +1066,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
             <textarea id="story-script"
               rows={14}
               disabled={!canEdit}
-              className={inputClass + " min-h-[340px] leading-relaxed"}
+              className={inputClass + " min-h-48 h-[38dvh] lg:h-auto lg:min-h-[340px] leading-relaxed"}
               placeholder="Write the complete spoken narration here..."
               value={activeBp.script.fullNarration}
               onChange={(e) =>
@@ -1091,7 +1083,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
             <div className="flex items-center gap-2">
               <Eye className="h-4 w-4 text-[#3924A5] dark:text-[#BEB2FF]" />
               <h2 className="font-heading text-base font-bold text-[var(--text-primary)]">
-                Visual Kya-Kya Aayega (Scenes & 3D)
+                Scenes & 3D visuals
               </h2>
             </div>
             {canEdit && activeBp.parts[0] && (
@@ -1139,8 +1131,8 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                     </div>
 
                     <div>
-                      <label className={labelClass}>Visual Kya Aayega</label>
-                      <textarea
+                      <label htmlFor={`visual-${part.id}-${sc.id}`} className={labelClass}>Scene description</label>
+                      <textarea id={`visual-${part.id}-${sc.id}`}
                         rows={2}
                         disabled={!canEdit}
                         className={inputClass + " min-h-[58px] text-xs"}
@@ -1411,7 +1403,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
       </Card>
       </section>
 
-      <nav aria-label="Move between story sections" className="flex flex-wrap justify-between gap-2 lg:hidden">
+      <nav aria-label="Previous and next section" className="flex flex-wrap justify-between gap-2 lg:hidden">
         {stepIndex > 0 && <button type="button" className={secondaryBtnClass} onClick={() => moveToSection(steps[stepIndex - 1].name)}>
           <ChevronLeft className="size-4" aria-hidden="true" /> {steps[stepIndex - 1].name}
         </button>}
@@ -1603,8 +1595,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
         <form onSubmit={handleGenerateWithAI} className="space-y-4">
           {aiError && <p role="alert" className="text-sm text-[var(--text-primary)]">{aiError}</p>}
           <p className="text-xs text-[var(--text-muted)]">
-            Apna topic ya idea likho — AI automatically upar Story Concept, left mein Pura Narration,
-            right mein Visual Scenes, aur niche YouTube Title, Description & Tags fill kar dega.
+            Apna topic ya idea likho. AI Concept, Script, Scenes aur YouTube details ka draft banayega.
           </p>
 
           <div>

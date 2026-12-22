@@ -115,9 +115,12 @@ try {
   await visible(storyTitle);
   assert.equal(await storyTitle.inputValue(),"Channel two draft");
   await page.setViewportSize({width:390,height:844});
-  await page.getByRole("navigation",{name:"Story sections"}).getByRole("button",{name:/Script/}).click();
+  await page.getByRole("navigation",{name:"Story sections",exact:true}).getByRole("button",{name:/Script/}).click();
   await visible(page.getByLabel(/Full Narration Script/));
   assert.equal(await storyTitle.isVisible(),false);
+  await visible(page.getByText("0 words · 0m 0s",{exact:true}));
+  await page.getByLabel(/Full Narration Script/).fill("First scene");
+  await visible(page.getByText("2 words · ~0m 1s",{exact:true}));
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth + 1));
   await page.screenshot({path:artifacts+"/mobile-editor.png",fullPage:true});
   await page.getByRole("button",{name:"Next: Scenes"}).click();
