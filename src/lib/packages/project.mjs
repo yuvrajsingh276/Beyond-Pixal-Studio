@@ -8,7 +8,8 @@ export function project(doc,owner,previous,blueprint,reset=false){
   const fresh=createEmptyBlueprint(code,format,owner);
   const id=previous?.id||"story-"+fresh.id;
   const bp={...fresh,...existing,id:blueprint?.id||fresh.id,storyId:id,format,code,createdBy:owner,title:doc.title,updatedAt:now.slice(0,10)};
-  const date=doc.upload_date||old?.uploadDate;
+  const date=doc.saveAsDraft?undefined:doc.upload_date||old?.uploadDate;
+  bp.cast=doc.characters.map(c=>({id:c.character_id,version:c.version}));
   bp.category=text(doc.genre);bp.shortDescription=text(doc.synopsis||doc.overview);
   bp.fullConcept=[text(doc.overview),text(doc.synopsis)].filter(Boolean).join("\n\n")||bp.fullConcept;
   bp.targetDuration=doc.duration_seconds+"s";bp.frameRate=doc.fps+" FPS";
@@ -21,6 +22,8 @@ export function project(doc,owner,previous,blueprint,reset=false){
     const empty=createEmptyScene(part.id,i+1,s.scene_id);
     const prior=existing?.parts.flatMap(p=>p.scenes).find(v=>v.id===s.scene_id);
     const sc={...empty,...prior,partId:part.id,sceneNumber:i+1,title:text(s.title)||s.scene_id,durationSeconds:s.duration_seconds,startTimestamp:s.start_seconds+"s",endTimestamp:s.end_seconds+"s"};
+    const ids=[s,...s.shots].flatMap(q=>[q.character_ids??q.characters??[]].flat().map(c=>typeof c==="string"?c:c.character_id));
+    sc.characterIds=[...new Set(ids.length?ids:(prior?.characterIds||[]).filter(id=>bp.cast.some(c=>c.id===id)))];
     sc.visualDescription=get("description","story_description","character_actions","composition")||sc.visualDescription;
     sc.exactNarration=get("narration","dialogue")||sc.exactNarration;
     sc.cameraAngle=get("camera_angle","camera","lens","lens_focal_length")||sc.cameraAngle;

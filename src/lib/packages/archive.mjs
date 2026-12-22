@@ -3,7 +3,7 @@ import {check,safe,parseStory,markdown,categories,idPattern} from "./core.mjs";
 
 const MB=1024*1024;
 export const maxFile=24*MB,maxTotal=64*MB;
-export const types={png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",pdf:"application/pdf",glb:"model/gltf-binary",gltf:"model/gltf+json",blend:"application/octet-stream",fbx:"application/octet-stream",obj:"text/plain",bin:"application/octet-stream",mp3:"audio/mpeg",wav:"audio/wav",ogg:"audio/ogg",m4a:"audio/mp4",md:"text/markdown",txt:"text/plain",json:"application/json"};
+export const types={png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp"};
 export const ext=p=>p.split(".").pop().toLowerCase();
 export const decode=bytes=>new TextDecoder("utf-8",{fatal:true}).decode(bytes);
 export function clean(path){
@@ -14,21 +14,12 @@ export async function digest(bytes){
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),v=>v.toString(16).padStart(2,"0")).join("");
 }
 export function signature(path,b){
-  const e=ext(clean(path)), h=String.fromCharCode(...b.slice(0,20)),view=new DataView(b.buffer,b.byteOffset,b.length);
+  const e=ext(clean(path)), h=String.fromCharCode(...b.slice(0,20));
   check(Object.hasOwn(types,e)&&b.length>0&&b.length<=maxFile,"Unsupported or oversized file: "+path);
   const tests={
     png:()=>h.startsWith("\x89PNG\r\n\x1a\n")&&h.slice(12,16)==="IHDR",
     jpg:()=>h.startsWith("\xff\xd8\xff"),jpeg:()=>h.startsWith("\xff\xd8\xff"),
     webp:()=>h.startsWith("RIFF")&&h.slice(8,12)==="WEBP",
-    pdf:()=>h.startsWith("%PDF-"),blend:()=>/^BLENDER[-_]/.test(h),
-    fbx:()=>h.startsWith("Kaydara FBX Binary")||/^;.*FBX/i.test(h),
-    obj:()=>/^\s*v\s+[-+.\d]/m.test(decode(b)),
-    glb:()=>h.startsWith("glTF")&&view.getUint32(4,true)===2&&view.getUint32(8,true)===b.length&&h.slice(16,20)==="JSON",
-    gltf:()=>safe(JSON.parse(decode(b))).asset?.version==="2.0",
-    wav:()=>h.startsWith("RIFF")&&h.slice(8,12)==="WAVE",ogg:()=>h.startsWith("OggS"),
-    mp3:()=>h.startsWith("ID3")||(b[0]===255&&(b[1]&224)===224),m4a:()=>h.slice(4,8)==="ftyp",
-    json:()=>{safe(JSON.parse(decode(b)));return true},txt:()=>!decode(b).includes("\0"),md:()=>!decode(b).includes("\0"),
-    bin:()=>true
   };
   check(tests[e](),"File signature mismatch: "+path);return types[e];
 }
@@ -65,11 +56,10 @@ export function infer(path){
   const [folder,ref]=path.split("/"),name=path.split("/").pop().toLowerCase();
   let category=categories[12],target="";
   if(/^characters$/i.test(folder)&&ref!==name)target=ref;
-  if(/^(glb|gltf|fbx|obj|blend)$/.test(ext(path)))category=categories[11];
-  else if(/^storyboards$/i.test(folder))category="Storyboard";
+  if(/^storyboards$/i.test(folder))category="Storyboard";
   else if(/^environments$/i.test(folder)){category="Environment";target=ref.split(".")[0]}
   else if(/^props$/i.test(folder)){category="Prop";target=ref.split(".")[0]}
-  else if(/^audio$/i.test(folder))category="Audio";
+
   else if(/^documents$/i.test(folder))category="Document";
   else if(name.includes("thumb"))category="Thumbnail";
   else for(const [index,k] of ["main","model_sheet","front","side","back","top","expression","turnaround","material","rig","costume"].entries())if(name.includes(k)){category=categories[index];break}
@@ -97,7 +87,7 @@ export function assign(doc){
       const owner=v.shot_id||v.character_id||v.scene_id||v.environment_id||v.prop_id||target;
       for(const [key,val] of Object.entries(v)){
         if(["assets","references","reference_images","storyboard","thumbnail","model_sheet","main_reference","file"].includes(key)){
-          for(const item of [val].flat())if(typeof item==="string"&&/\.(png|jpe?g|webp|pdf|glb|gltf|blend|fbx|obj|bin|mp3|wav|ogg)$/i.test(item)&&!item.includes(":"))add(item,owner);
+          for(const item of [val].flat())if(typeof item==="string"&&/\.(png|jpe?g|webp)$/i.test(item)&&!item.includes(":"))add(item,owner);
           else if(item?.path)add(item,owner);
         }
         scan(val,owner);
@@ -148,9 +138,12 @@ export async function readFiles(files,paste=""){
       const existing=doc.characters.find(c=>(c.character_id||c.id)===match[1]);
       if(!existing)doc.characters.push({...data,character_id:match[1]});
       else for(const [k,v] of Object.entries(data))existing[k]??=v;
+    
+      continue;
     }
     const target=path.match(/^Characters\/([^/]+)\//i)?.[1];
     if(target&&!doc.assets.some(a=>a.path===path&&a.target&&a.target!==target)&&idPattern.test(target)&&!doc.characters.some(c=>(c.character_id||c.id)===target))doc.characters.push({character_id:target,name:target});
+    check(Object.hasOwn(types,ext(path)),"Only JPG, PNG and WebP references are supported. Remove "+path);
     map.set(path,b);
   }
   doc.assets=assign(doc);

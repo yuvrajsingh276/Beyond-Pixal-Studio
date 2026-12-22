@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import sharp from "sharp";
 import {example} from "../src/lib/packages/sample.mjs";
 import {readFiles,digest} from "../src/lib/packages/archive.mjs";
 import {createClient} from "@supabase/supabase-js";
@@ -7,7 +8,13 @@ const url=process.env.NEXT_PUBLIC_SUPABASE_URL;
 assert.equal(url,"http://127.0.0.1:54321");
 const db=createClient(url,process.env.SUPABASE_SERVICE_ROLE_KEY);
 const endpoint="/api/packages?owner=Advit";
-const {doc:input,blobs}=await readFiles([new File([await example()],"OT.zip")]);
+const {doc:input,blobs:raw}=await readFiles([new File([await example()],"OT.zip")]);
+const blobs=new Map();
+for(const a of input.assets){
+  const b=await sharp(raw.get(a.sha256)).webp().toBuffer();
+  a.path=a.path.replace(".png",".webp");a.sha256=await digest(b);a.type="image/webp";a.size=b.length;
+  blobs.set(a.sha256,b);
+}
 async function login(){
   const client=await request.newContext({baseURL:"http://localhost:3100",timeout:90000});
   const res=await client.post("/api/auth/login",{data:{username:"Advit",password:process.env.ADVIT_PASSWORD}});
@@ -53,5 +60,18 @@ assert.equal(latest.rows[0].doc.title,update.input.title);
 assert.equal((await db.from("production_designs").select("*")).data.length,2);
 assert.equal((await db.from("production_stages").select("*")).data.length,0);
 console.log("PASS: private signed upload, independent login, byte verification, pending tasks, character reuse, stale revision rejection");
+const gallery=await json(await second.get(endpoint+"&gallery=1"));
+assert.equal(gallery.stories[0].cast.length,2);
+assert.equal(gallery.designs.length,2);
+assert.equal((await second.get(endpoint+"&storage=1")).status(),403);
+assert.equal((await second.post(endpoint,{data:{action:"delete",input:{character_id:"NIB-7"},revision:1}})).status(),403);
+assert.ok((await db.rpc("manage_character",{o:"Advit",k:"NIB-7",op:"delete",expected:1})).error);
+const single={input:{schema_version:"1.0",project_id:"CastLibrary",story_id:"BOT",title:"Bot",characters:[{character_id:"BOT",name:"Bot"}],assets:[{...input.assets[0],target:"BOT"}]},standalone:true,revision:1,choices:{}};
+const staged=await post({...single,action:"stage"});
+assert.equal(staged.uploads.length,0);
+await post({...single,batch:staged.batch,action:"commit"});
+assert.equal((await db.from("stories").select("id")).data.length,1);
+for(const op of ["archive","restore","delete"])assert.equal((await db.rpc("manage_character",{o:"Advit",k:"BOT",op,expected:1})).error,null);
+console.log("PASS: independent character, channel deduplication, archive, restore, in-use protection and admin permissions");
 await first.dispose();
 await second.dispose();

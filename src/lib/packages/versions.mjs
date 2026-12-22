@@ -1,3 +1,4 @@
+import {groupDesigns} from "./gallery.mjs";
 import {check,idPattern,normalize,stable,tasksFor} from "./core.mjs";
 import {clean,types,ext,maxTotal,maxFile,assign} from "./archive.mjs";
 
@@ -25,16 +26,23 @@ function rename(doc,from,to){
   };
   walk(doc);
 }
-export function prepare(input,rows,choices={},available=[],owner="Advit"){
+export function prepare(input,rows,choices={},available=[],owner="Advit",designs=null,standalone=false){
   const result=normalize(input),{doc,warnings}=result;
   const scoped=rows.filter(r=>r.doc.project_id===doc.project_id).sort((a,b)=>b.revision-a.revision);
-  const prior=scoped.find(r=>r.doc.story_id===doc.story_id);
-  const catalog=library(scoped,doc.project_id);
+  const prior=!standalone&&scoped.find(r=>r.doc.story_id===doc.story_id);
+  const catalog=designs?groupDesigns(designs):library(scoped,doc.project_id);
   const issues=[],matches=[],duplicates=[],missing=[];
   const hashes=new Set(scoped.flatMap(r=>r.doc.assets.map(a=>a.sha256)));
+  for(const v of designs||[])for(const a of v.refs)hashes.add(a.sha256);
   doc.assets=assign(doc);
+  if(standalone)check(doc.characters.length===1&&doc.story_id===doc.characters[0].character_id&&doc.assets.every(a=>a.target===doc.story_id),"Select one character");
+  for(const a of doc.assets)check(Object.hasOwn(types,ext(a.path)),"Only JPG, PNG and WebP references are supported");
+
   for(const c of doc.characters){
     const k=c.character_id,v=catalog.get(k),choice=Object.hasOwn(choices,k)?choices[k]:{};
+    check(typeof c.name==="string"&&c.name.trim()&&c.name.length<=120,"Enter a character name (up to 120 characters)");
+    c.name=c.name.trim();
+    if(v?.[0].archived)issues.push("Restore "+c.name+" in Character Library first.");
     if(v){
       const pinned=v.find(x=>x.character.version===(choice.version||c.version))||v[0];
       matches.push({id:k,versions:v.map(x=>x.character),selected:pinned.character.version});
@@ -44,9 +52,10 @@ export function prepare(input,rows,choices={},available=[],owner="Advit"){
         check(choice.action!=="update"||!(v[0].character.locked||v[0].character.approved||v[0].character.production_status==="Approved"),"Design locked. Create a new version for "+k);
         const base=choice.action==="update"?v[0]:pinned;
         const incoming=doc.assets.filter(a=>a.target===k);
-        for(const a of base.assets)if(!incoming.some(b=>b.path===a.path))doc.assets.push(a);
+        if(!standalone)for(const a of base.assets)if(!incoming.some(b=>b.path===a.path))doc.assets.push(a);
         if(choice.action==="update")Object.assign(c,{...base.character,...c});
         c.version=v[0].character.version+1;
+        c.applyAll=choice.action==="update";
         c.locked=!!choice.lock;c.approved=!!choice.lock;
         c.production_status=c.locked?"Approved":"Draft";
       }else{
@@ -60,7 +69,7 @@ export function prepare(input,rows,choices={},available=[],owner="Advit"){
           .concat(pinned.assets.filter(a=>!paths.has(a.path)));
         doc.characters[doc.characters.indexOf(c)]=pinned.character;
       }
-    }else c.version=c.version||1;
+    }else {c.version=1;delete c.applyAll}
     if(choice.lock&&(!v||choice.action==="separate")){c.locked=true;c.approved=true;c.production_status="Approved"}
   }
   const seen=new Set(),paths=new Set();
@@ -80,10 +89,15 @@ export function prepare(input,rows,choices={},available=[],owner="Advit"){
     }
   }
   check(bytes<=maxTotal&&doc.assets.length<=250,"Asset budget exceeded");
+  if(doc.deferReferences===true&&missing.length){
+    doc.pending_references=missing;
+    doc.assets=doc.assets.filter(a=>!missing.includes(a.path));
+    warnings.push("Add later: "+missing.join(", "));
+  }
   const tasks=tasksFor(doc,owner);
   check(new TextEncoder().encode(JSON.stringify(doc)).length<900000,"Structured story exceeds 900 KB");
   const differences=prior?[...new Set([...Object.keys(prior.doc),...Object.keys(doc)])].filter(k=>stable(prior.doc[k])!==stable(doc[k])):[];
   if(prior&&!differences.length)issues.push("This revision has already been imported.");
-  if(missing.length)issues.push("Attach missing files before saving.");
-  return {...result,doc,prior,revision:(scoped[0]?.revision||0)+1,differences,issues,missing,matches,duplicates,tasks};
+  if(missing.length&&doc.deferReferences!==true)issues.push("Attach missing files before saving.");
+  return {...result,doc,prior,revision:standalone?(catalog.get(doc.story_id)?.[0]?.character.version||0)+1:(scoped[0]?.revision||0)+1,differences,issues,missing,matches,duplicates,tasks};
 }

@@ -1,5 +1,5 @@
 begin;
-insert into storage.buckets(id,name,public,file_size_limit) values ('production-files','production-files',false,25165824)
+insert into storage.buckets(id,name,public,file_size_limit) values ('production-files','production-files',false,999999)
 on conflict(id) do nothing;
 do $$ begin
  if exists(select from storage.buckets where id='production-files' and public) then raise exception 'Bucket must be private'; end if;
@@ -13,9 +13,9 @@ create table public.production_revisions(
  primary key(owner,project,revision));
 create table public.production_assets(
  owner text,project text,sha256 text check(sha256 ~ '^[0-9a-f]{64}$'),object_path text unique not null,
- size int check(size between 1 and 25165824),primary key(owner,project,sha256));
+ size int check(size between 1 and 999999),primary key(owner,project,sha256));
 create table public.production_designs(
- owner text,project text,character_id text,version int,design jsonb not null,refs jsonb not null,
+ owner text,project text,character_id text,version int,design jsonb not null,refs jsonb not null, archived boolean not null default false,
  primary key(owner,project,character_id,version));
 create table public.production_scenes(
  owner text,project text,revision int,scene_id text,details jsonb not null,
@@ -35,11 +35,53 @@ create table public.production_stages(id uuid primary key default gen_random_uui
 alter table public.production_stages enable row level security;
 revoke all on public.production_stages from public,anon,authenticated;
 grant select,insert,delete on public.production_stages to service_role;
-create function public.commit_production(o text,d jsonb,r integer,s jsonb,b jsonb,files jsonb,os jsonb,ob jsonb)
+grant update,delete on production_designs to service_role;
+create function public.manage_character(o text,k text,op text,expected int)
+returns void language plpgsql security invoker set search_path=public,pg_temp as $$
+begin
+ perform pg_advisory_xact_lock(hashtextextended(o,0));
+ if expected is distinct from (select max(version) from production_designs where owner=o and character_id=k) then raise exception 'Character changed'; end if;
+ if op='delete' then
+  if exists(select from story_blueprints where created_by=o and
+    (payload->'cast' @> jsonb_build_array(jsonb_build_object('id',k))
+     or exists(select from jsonb_array_elements(payload->'parts') p, jsonb_array_elements(p->'scenes') sc where sc->'characterIds' ? k)))
+  then raise exception 'In use'; end if;
+  delete from production_designs where owner=o and character_id=k;
+ elsif op in ('archive','restore') then
+  update production_designs set archived=(op='archive') where owner=o and character_id=k;
+ else raise exception 'Unknown operation'; end if;
+end $$;
+revoke all on function public.manage_character from public,anon,authenticated;
+grant execute on function public.manage_character to service_role;
+
+create function public.guard_story_cast() returns trigger language plpgsql security invoker set search_path=public,pg_temp as $$
+declare ref jsonb;
+begin
+ if new.payload ? 'cast' then
+  perform pg_advisory_xact_lock(hashtextextended(new.created_by,0));
+  for ref in select value from jsonb_array_elements(new.payload->'cast') loop
+   if not exists(select from production_designs where owner=new.created_by and character_id=ref->>'id' and version=(ref->>'version')::int)
+   then raise exception 'Character changed, reload the library'; end if;
+  end loop;
+ end if;
+ return new;
+end $$;
+create constraint trigger guard_story_cast after insert or update on public.story_blueprints
+deferrable initially deferred for each row execute function public.guard_story_cast();
+
+create function public.commit_production(o text,d jsonb,r integer,s jsonb,b jsonb,files jsonb,os jsonb,ob jsonb,quota bigint default 1000000000)
 returns void language plpgsql security invoker set search_path=public,pg_temp as $$
 declare p text:=d->>'project_id'; ep text:=d->>'story_id'; lastrow production_revisions; x jsonb; refs_in jsonb;
 begin
- perform pg_advisory_xact_lock(hashtextextended(o||':'||p,0));
+ perform pg_advisory_xact_lock(hashtextextended(o,0));
+ if jsonb_array_length(files)>0 then
+  perform pg_advisory_xact_lock(122201);
+  if (select coalesce(sum(size),0) from production_assets)+(select sum((value->>'size')::int) from jsonb_array_elements(files))>quota
+  then raise exception 'Storage full'; end if;
+ end if;
+ if p='@library' then
+  if r<>(select coalesce(max(version),0)+1 from production_designs where owner=o and character_id=ep) then raise exception 'Conflict'; end if;
+ else
  if r<>(select coalesce(max(revision),0)+1 from production_revisions where owner=o and project=p)
  or s->>'createdBy' is distinct from o or b->>'createdBy' is distinct from o then raise exception 'Conflict'; end if;
  select * into lastrow from production_revisions where owner=o and project=p and episode=ep order by revision desc limit 1;
@@ -57,19 +99,22 @@ begin
  values(b->>'id',b->>'code',b->>'title',b->>'format',o,b,now());
  end if;
  insert into production_revisions(owner,project,revision,episode,story_key,bp_key,doc) values(o,p,r,ep,s->>'id',b->>'id',d);
+ end if;
  for x in select value from jsonb_array_elements(files) loop
- insert into production_assets values(o,p,x->>'sha256',x->>'path',(x->>'size')::int);
+ insert into production_assets values(o,'@channel',x->>'sha256',x->>'path',(x->>'size')::int);
  end loop;
  for x in select value from jsonb_array_elements(d->'assets') loop
- if not exists(select from production_assets a where a.owner=o and a.project=p and a.sha256=x->>'sha256' and a.size=(x->>'size')::int)
+ if not exists(select from production_assets a where a.owner=o and a.project='@channel' and a.sha256=x->>'sha256' and a.size=(x->>'size')::int)
  then raise exception 'Missing file'; end if;
  end loop;
  for x in select value from jsonb_array_elements(d->'characters') loop
  select coalesce(jsonb_agg(value order by value->>'path'),'[]') into refs_in from jsonb_array_elements(d->'assets') where value->>'target'=x->>'character_id';
- insert into production_designs values(o,p,x->>'character_id',(x->>'version')::int,x,refs_in) on conflict do nothing;
- if not exists(select from production_designs a where a.owner=o and a.project=p and a.character_id=x->>'character_id' and a.version=(x->>'version')::int and a.design=x and a.refs=refs_in)
+ if exists(select from production_designs where owner=o and character_id=x->>'character_id' and archived) then raise exception 'Archived'; end if;
+ insert into production_designs(owner,project,character_id,version,design,refs) values(o,'@channel',x->>'character_id',(x->>'version')::int,x,refs_in) on conflict do nothing;
+ if not exists(select from production_designs a where a.owner=o and a.project='@channel' and a.character_id=x->>'character_id' and a.version=(x->>'version')::int and a.design=x and a.refs=refs_in)
  then raise exception 'Immutable design'; end if;
  end loop;
+ if p='@library' then return; end if;
  for x in select value from jsonb_array_elements(d->'scenes') loop
  insert into production_scenes values(o,p,r,x->>'scene_id',x-'shots');
  insert into production_shots select o,p,r,x->>'scene_id',value->>'shot_id',value from jsonb_array_elements(x->'shots');
