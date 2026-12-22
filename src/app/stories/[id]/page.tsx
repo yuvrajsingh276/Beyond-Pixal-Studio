@@ -1,5 +1,6 @@
 "use client";
 
+import { PublishingSync } from "@/components/PublishingSync";
 import { StudioImage } from "@/components/StudioImage";
 
 import React, { Suspense, useMemo, useState } from "react";
@@ -537,7 +538,8 @@ function StoryDetailContent() {
         );
       })()}
 
-      {/* Bottom Action: YouTube SEO & Upload / Mark as Uploaded */}
+      <PublishingSync key={story.id} story={story} link={matchingBp?.publishing.youtubeUrl} completed={completed}/>
+            {/* Bottom Action: YouTube SEO & Upload / Mark as Uploaded */}
       {canEdit && (
         <div className="flex flex-wrap items-center justify-end gap-2.5">
           <Link

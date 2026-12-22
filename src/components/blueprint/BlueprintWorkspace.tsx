@@ -48,6 +48,7 @@ import {
   secondaryBtnClass,
 } from "@/components/ui/StudioUI";
 import { BorderGlow, SpecularButton } from "@/components/reactbits";
+import { StoryTools } from "./StoryTools";
 import { newDraft } from "@/lib/studioPreferences";
 import { MediaUpload } from "@/components/MediaUpload";
 import { SceneEditorModal } from "./SceneEditorModal";
@@ -822,7 +823,14 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
         </div>
       )}
 
-      <nav aria-label="Story sections" className="space-y-3">
+      {canEdit && <StoryTools key={activeBp.id} draft={activeBp} owner={channelOwner} rows={visibleBlueprints}
+          author={currentUser} cloud={!!supabaseConnected} patch={patchBp}
+          code={"BP-"+String(blueprints.length+1).padStart(3,"0")} open={story=>{
+            const next = edited(story);
+            setBlueprints(prev=>[next,...prev]);
+            setSelectedBpId(next.id); setSection("Concept");
+          }}/>}
+        <nav aria-label="Story sections" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-sm font-semibold">{steps.filter(step => step.done).length} of 4 sections filled</span>
           {visibleBlueprints.length > 1 && (

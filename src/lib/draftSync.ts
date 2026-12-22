@@ -35,7 +35,7 @@ export function reconcile<T extends Row>(cloud: T[], local: T[], retainLocal = f
 
 export function hasBlueprintContent(b: BlueprintStory) {
   const p = b.publishing;
-  return Boolean(pending(b) || b.storyId || [
+  return Boolean(pending(b) || b.comments?.length || b.storyId || [
     b.title, b.shortDescription, b.fullConcept, b.script.hook, b.script.fullNarration,
     p.videoTitle, p.description, p.tags, b.alternativeTitles, p.thumbnailPrompt,
     p.thumbnailName, p.thumbnailDataUrl, p.youtubeUrl, p.publishingDate,
