@@ -55,7 +55,9 @@ export function prepare(input,rows,choices={},available=[],owner="Advit"){
           doc.assets.some(a=>a.target===k&&!pinned.assets.some(b=>b.path===a.path&&b.sha256===a.sha256&&a.category===b.category));
         if(changed&&!choice.action)issues.push("Choose how to handle changed character "+k);
         if(changed)warnings.push(k+" will use the saved design. Choose New version to keep incoming changes.");
-        doc.assets=doc.assets.filter(a=>a.target!==k).concat(pinned.assets);
+        const paths=new Set(doc.assets.filter(a=>a.target===k).map(a=>a.path));
+        doc.assets=doc.assets.flatMap(a=>a.target!==k?[a]:pinned.assets.filter(b=>b.path===a.path))
+          .concat(pinned.assets.filter(a=>!paths.has(a.path)));
         doc.characters[doc.characters.indexOf(c)]=pinned.character;
       }
     }else c.version=c.version||1;

@@ -83,7 +83,7 @@ export function assign(doc){
     const old=list.get(path);
     if(old&&a.sha256&&old.sha256)check(a.sha256===old.sha256,"Duplicate path with different contents: "+path);
     const row={...infer(path),...old,...a};
-    row.target=a.target||a.character_id||a.shot_id||a.scene_id||a.environment_id||target||row.target;
+    row.target=a.target??old?.target??(a.character_id||a.shot_id||a.scene_id||a.environment_id||target||row.target);
     list.set(path,row);
   }
   for(const a of doc.assets||[])add(a);
@@ -104,7 +104,7 @@ export function assign(doc){
       }
     }
   }
-  for(const [key,val] of Object.entries(doc))if(key!=="assets")scan(val);
+  for(const [key,val] of Object.entries(doc))if(key!=="assets"&&key!=="manifest")scan(val);
   for(const row of list.values()){
     const file=row.path.split("/").pop().split(".")[0];
     if(!row.target)for(const id of charIds)if(file.toLowerCase().startsWith(id.toLowerCase()+"_"))row.target=id;
@@ -137,6 +137,7 @@ export async function readFiles(files,paste=""){
   for(const a of Array.isArray(links)?links:Object.entries(links).map(([path,v])=>typeof v==="string"?{path,target:v}:{...v,path})){
     if(!doc.assets.some(x=>x.path===a.path))doc.assets.push(a);
   }
+  if(doc.manifest){delete doc.manifest.assets;delete doc.manifest.mappings;if(!Object.keys(doc.manifest).length)delete doc.manifest}
   const map=new Map();
   for(const [key,b] of entries){
     const path=key.startsWith(prefix)?key.slice(prefix.length):key;

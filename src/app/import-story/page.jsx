@@ -63,7 +63,7 @@ function Workspace({owner}){
   function begin(data){
     const {doc}=normalize(data.doc);
     doc.assets=assign(doc);
-    if(isOT(doc))doc.enable_video_ai=false;
+    if(isOT(doc))delete doc.enable_video_ai;
     setWork({...data,doc,choices:{},reset:false});setRetry(false);setEditor(null);setResume(null);window.scrollTo(0,0);
   }
   function openFiles(files,paste=""){run(async()=>begin(await readFiles(files,paste)))}
@@ -87,7 +87,7 @@ function Workspace({owner}){
     setRetry(true);
     await save(owner,db.local,preview,raw,choices,blobs,work.reset,setBusy);
     setSource("");setWork(null);await draft(owner,null).catch(()=>{});
-    location.assign("/import-story?report="+encodeURIComponent(doc.project_id+"/"+preview.revision));
+    window.history.replaceState(null,"","?report="+encodeURIComponent(doc.project_id+"/"+preview.revision));window.location.reload();
   },"Saving…")}
   const targets=raw?[...raw.characters.map(c=>c.character_id),...raw.environments.map(e=>e.environment_id||e.id),...raw.props.map(p=>p.prop_id||p.id),...raw.scenes.flatMap(s=>[s.scene_id,...s.shots.map(q=>q.shot_id)])].filter(Boolean):[];
   const thumb=doc?.assets.find(a=>a.category==="Thumbnail")||doc?.assets.find(a=>a.type?.startsWith("image/"));
