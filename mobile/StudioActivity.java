@@ -2,6 +2,8 @@ package studio.beyondpixal.mobile;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.ClipData;
+import java.util.LinkedHashSet;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
@@ -15,6 +17,7 @@ public final class StudioActivity extends Activity {
     private static final String HOME="https://"+HOST+"/";
     private WebView web;
     private ValueCallback<Uri[]> picker;
+    private boolean multiple;
     private LinearLayout retry;
     private ProgressBar progress;
     private boolean failed;
@@ -96,7 +99,9 @@ public final class StudioActivity extends Activity {
                 if(v.getUrl()==null || !studio(Uri.parse(v.getUrl()))) return false;
                 if(picker!=null) picker.onReceiveValue(null);
                 picker=result;
+                multiple=params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE;
                 Intent choose=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                choose.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,multiple);
                 try { startActivityForResult(choose,71); }
                 catch(android.content.ActivityNotFoundException e){ picker.onReceiveValue(null); picker=null; }
                 return true;
@@ -104,12 +109,29 @@ public final class StudioActivity extends Activity {
         });
         web.loadUrl(HOME);
     }
+    static Uri[] selectedFiles(Intent data, boolean many){
+        if(data==null)return null;
+        LinkedHashSet<Uri> files=new LinkedHashSet<>();
+        ClipData items=data.getClipData();
+        if(items!=null){
+            if(items.getItemCount()>256)return null;
+            for(int i=0;i<items.getItemCount();i++){
+                Uri file=items.getItemAt(i).getUri();
+                if(file==null || !"content".equals(file.getScheme()))return null;
+                files.add(file);
+                if(!many)break;
+            }
+        } else if(data.getData()!=null && "content".equals(data.getData().getScheme())){
+            files.add(data.getData());
+        }
+        return files.isEmpty()?null:files.toArray(new Uri[0]);
+    }
     @Override protected void onActivityResult(int id,int code,Intent data){
         super.onActivityResult(id,code,data);
         if(id==71 && picker!=null){
-            Uri file=code==RESULT_OK && data!=null ? data.getData():null;
-            picker.onReceiveValue(file!=null && "content".equals(file.getScheme()) ? new Uri[]{file} : null);
+            ValueCallback<Uri[]> result=picker;
             picker=null;
+            result.onReceiveValue(code==RESULT_OK?selectedFiles(data,multiple):null);
         }
     }
     @Override public void onBackPressed(){
