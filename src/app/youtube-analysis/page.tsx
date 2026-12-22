@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { StudioImage } from "@/components/StudioImage";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Video,
@@ -90,15 +92,29 @@ function getScoreBadgeClasses(score: number) {
 }
 
 export default function YouTubeAnalysisPage() {
-  const { state, hydrated, isAdmin, currentUser, isStoryCompleted } = useStudio();
+  const { hydrated, isAdmin, currentUser, adminViewFilter, setAdminViewFilter } = useStudio();
+  const owner = isAdmin ? adminViewFilter : currentUser;
+  useEffect(() => {
+    if (!hydrated || !isAdmin) return;
+    const url = new URL(window.location.href);
+    const connected = url.searchParams.get("owner");
+    if (url.searchParams.get("yt_connected") === "1" && (connected === "Shuvashish" || connected === "Advit")) {
+      setAdminViewFilter(connected);
+      url.searchParams.delete("owner");
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }, [hydrated, isAdmin, setAdminViewFilter]);
+  if (!hydrated) return null;
+  if (owner !== "Advit" && owner !== "Shuvashish") {
+    return <div className="p-5"><h1 className="text-xl font-bold">YouTube Analysis</h1>
+      <p>Choose a channel from the workspace menu to see its videos.</p></div>;
+  }
+  return <ChannelAnalysis key={owner} activeChannelOwner={owner} />;
+}
 
-  // Admin can switch between Shuvashish and Advit channels; each user only sees their own
-  const [selectedChannel, setSelectedChannel] = useState<"Shuvashish" | "Advit">("Shuvashish");
-  const activeChannelOwner: "Shuvashish" | "Advit" = isAdmin
-    ? selectedChannel
-    : currentUser === "Advit"
-    ? "Advit"
-    : "Shuvashish";
+function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashish" | "Advit" }) {
+  const { state, hydrated, isAdmin, isStoryCompleted, setAdminViewFilter } = useStudio();
+  const videoRequest = useRef<AbortController | null>(null);
 
   const [ytConfigured, setYtConfigured] = useState(false);
   const [channelStatuses, setChannelStatuses] = useState<
@@ -168,13 +184,39 @@ export default function YouTubeAnalysisPage() {
 
   const carouselRef = useRef<HTMLDivElement | null>(null);
 
-  const loadYouTubeStatus = async (ownerToLoad: "Shuvashish" | "Advit") => {
+  const fetchChannelVideos = useCallback(async (specific?: string) => {
+    videoRequest.current?.abort();
+    const controller = new AbortController();
+    videoRequest.current = controller;
+    const { signal } = controller;
+    setLoadingVideos(true);
+    try {
+      const params = new URLSearchParams({ owner: activeChannelOwner });
+      if (specific) params.set("video", specific);
+      const res = await fetch("/api/youtube/videos?" + params, { cache: "no-store", signal });
+      const data = await res.json();
+      if (signal.aborted) return;
+      if (!res.ok || !data.ok || !Array.isArray(data.videos)) {
+        setFeedback({ ok: false, msg: data.error || "Could not load videos." });
+        return;
+      }
+      setYtVideos(data.videos);
+    } catch {
+      if (!signal.aborted) setFeedback({ ok: false, msg: "Failed to load YouTube videos." });
+    } finally {
+      if (!signal.aborted) setLoadingVideos(false);
+    }
+  }, [activeChannelOwner]);
+
+  const loadYouTubeStatus = useCallback(async (ownerToLoad: "Shuvashish" | "Advit", signal: AbortSignal) => {
     try {
       const statusUrl = isAdmin
         ? "/api/youtube/status?owner=ALL"
         : `/api/youtube/status?owner=${encodeURIComponent(ownerToLoad)}`;
-      const res = await fetch(statusUrl, { cache: "no-store" });
+      const res = await fetch(statusUrl, { cache: "no-store", signal });
       const data = await res.json();
+      if (signal.aborted) return;
+      if (!res.ok) throw new Error("Channel status unavailable");
       setYtConfigured(Boolean(data.configured));
 
       const nextStatuses = {
@@ -190,53 +232,27 @@ export default function YouTubeAnalysisPage() {
       setChannelStatuses(nextStatuses);
 
       if (nextStatuses[ownerToLoad].connected) {
-        await fetchChannelVideos(undefined, ownerToLoad);
+        await fetchChannelVideos();
       } else {
         setYtVideos([]);
       }
     } catch {
-      // ignore
+      if (!signal.aborted) setFeedback({ ok: false, msg: "Unable to load YouTube channel status." });
     }
-  };
-
-  const fetchChannelVideos = async (
-    specific?: string,
-    ownerOverride?: "Shuvashish" | "Advit"
-  ) => {
-    const owner = ownerOverride ?? activeChannelOwner;
-    setLoadingVideos(true);
-    try {
-      const params = new URLSearchParams({ owner });
-      if (specific) params.set("video", specific);
-      const res = await fetch(`/api/youtube/videos?${params.toString()}`, {
-        cache: "no-store",
-      });
-      const data = await res.json();
-      if (res.ok && data?.ok && Array.isArray(data.videos)) {
-        setYtVideos(data.videos);
-      } else if (data?.error) {
-        setFeedback({ ok: false, msg: data.error });
-      }
-    } catch {
-      setFeedback({ ok: false, msg: "Failed to load YouTube videos." });
-    } finally {
-      setLoadingVideos(false);
-    }
-  };
-
+  }, [isAdmin, fetchChannelVideos]);
   useEffect(() => {
     if (!hydrated) return;
-    let cancelled = false;
+    const controller = new AbortController();
     queueMicrotask(() => {
-      if (cancelled) return;
-      void loadYouTubeStatus(activeChannelOwner);
+      if (controller.signal.aborted) return;
+      void loadYouTubeStatus(activeChannelOwner, controller.signal);
       if (typeof window !== "undefined") {
         const params = new URLSearchParams(window.location.search);
         if (params.get("yt_connected") === "1") {
           const ownerParam = params.get("owner");
-          if (isAdmin && (ownerParam === "Shuvashish" || ownerParam === "Advit")) {
-            setSelectedChannel(ownerParam);
-          }
+          const url = new URL(window.location.href);
+          url.searchParams.delete("yt_connected");
+          window.history.replaceState(window.history.state, "", url);
           setFeedback({
             ok: true,
             msg: `${ownerParam || activeChannelOwner}'s YouTube channel connected!`,
@@ -255,9 +271,10 @@ export default function YouTubeAnalysisPage() {
       }
     });
     return () => {
-      cancelled = true;
+      controller.abort();
+      videoRequest.current?.abort();
     };
-  }, [hydrated, activeChannelOwner, isAdmin]);
+  }, [hydrated, activeChannelOwner, loadYouTubeStatus]);
 
   // Build unified cards (live YouTube uploads when connected; Studio Queue fallback otherwise)
   const unifiedVideos = useMemo<UnifiedVideoCard[]>(() => {
@@ -402,7 +419,7 @@ export default function YouTubeAnalysisPage() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => fetchChannelVideos(undefined, activeChannelOwner)}
+                onClick={() => fetchChannelVideos()}
                 disabled={loadingVideos}
                 className={secondaryBtnClass + " min-h-[40px] px-4 text-xs"}
               >
@@ -412,11 +429,17 @@ export default function YouTubeAnalysisPage() {
               <button
                 type="button"
                 onClick={async () => {
-                  await fetch("/api/youtube/disconnect", {
+                  const res = await fetch("/api/youtube/disconnect", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ owner: activeChannelOwner }),
                   });
+                  if (!res.ok) {
+                    setFeedback({ ok: false, msg: "Could not disconnect this channel." });
+                    return;
+                  }
+                  videoRequest.current?.abort();
+                  setLoadingVideos(false);
                   setChannelStatuses((prev) => ({
                     ...prev,
                     [activeChannelOwner]: { connected: false, channel: null },
@@ -445,7 +468,7 @@ export default function YouTubeAnalysisPage() {
       {isAdmin && (
         <div className="grid gap-3 sm:grid-cols-2">
           {(["Shuvashish", "Advit"] as const).map((ownerName) => {
-            const active = selectedChannel === ownerName;
+            const active = activeChannelOwner === ownerName;
             const st = channelStatuses[ownerName];
             const isEditing = editingLabelOwner === ownerName;
             return (
@@ -455,14 +478,14 @@ export default function YouTubeAnalysisPage() {
                 tabIndex={0}
                 onClick={() => {
                   if (isEditing) return;
-                  setSelectedChannel(ownerName);
+                  setAdminViewFilter(ownerName);
                   setFeedback(null);
                 }}
                 onKeyDown={(e) => {
                   if (isEditing) return;
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
-                    setSelectedChannel(ownerName);
+                    setAdminViewFilter(ownerName);
                     setFeedback(null);
                   }
                 }}
@@ -717,7 +740,7 @@ export default function YouTubeAnalysisPage() {
                     </div>
 
                     {v.thumbnail ? (
-                      <img
+                      <StudioImage
                         src={v.thumbnail}
                         alt=""
                         className="h-28 w-full rounded-xl object-cover bg-slate-200"
@@ -864,7 +887,7 @@ export default function YouTubeAnalysisPage() {
                   </div>
 
                   {v.thumbnail ? (
-                    <img
+                    <StudioImage
                       src={v.thumbnail}
                       alt=""
                       className="h-36 w-full rounded-xl object-cover bg-slate-200"

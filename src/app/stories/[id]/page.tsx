@@ -1,5 +1,7 @@
 "use client";
 
+import { StudioImage } from "@/components/StudioImage";
+
 import React, { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -428,7 +430,7 @@ function StoryDetailContent() {
           <div className="space-y-3 lg:col-span-4">
             <label className={labelClass}>Thumbnail Preview</label>
             {thumbUrl ? (
-              <img
+              <StudioImage
                 src={thumbUrl}
                 alt="Thumbnail"
                 className="aspect-video w-full rounded-xl object-cover border border-[var(--border-card)]"

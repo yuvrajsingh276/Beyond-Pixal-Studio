@@ -1,5 +1,7 @@
 "use client";
 
+import { StudioImage } from "@/components/StudioImage";
+
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -419,7 +421,7 @@ export default function YouTubeVideoDetailPage() {
             <div className={`h-1.5 w-full ${theme.isShort ? "bg-[var(--format-short)]" : "bg-[var(--format-long)]"}`} />
             <div className="p-5 flex flex-col sm:flex-row gap-4">
               {thumbnail ? (
-                <img
+                <StudioImage
                   src={thumbnail}
                   alt=""
                   className="h-32 w-full sm:w-56 shrink-0 rounded-2xl object-cover bg-slate-200"

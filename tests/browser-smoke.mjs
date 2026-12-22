@@ -139,6 +139,13 @@ try {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth + 1),"YouTube panel overflow");
   await page.screenshot({path:artifacts+"/mobile-youtube.png",fullPage:true});
   await page.setViewportSize({width:1440,height:900});
+  await page.route("**/api/youtube/status**", route => route.fulfill({json:{configured:true,channels:{}}}));
+  await go("/youtube-analysis");
+  await heading("YouTube Analysis — YouTube Channel 2");
+  await channel.selectOption("Shuvashish");
+  await heading("YouTube Analysis — YouTube Channel 1");
+  await channel.selectOption("ALL");
+  await visible(page.getByText("Choose a channel from the workspace menu to see its videos."));
   await channel.selectOption("Shuvashish");
   await go("/settings");
   await visible(page.getByLabel("Current Password"));

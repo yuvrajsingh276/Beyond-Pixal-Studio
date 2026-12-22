@@ -1,5 +1,7 @@
 "use client";
 
+import { StudioImage } from "@/components/StudioImage";
+
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -48,7 +50,8 @@ import {
 } from "@/components/ui/StudioUI";
 import { BorderGlow, SpecularButton } from "@/components/reactbits";
 import { SceneEditorModal } from "./SceneEditorModal";
-import { findStoryForBlueprint, mergeBlueprints, readBlueprints, writeBlueprints } from "@/lib/blueprintStorage";
+import { findStoryForBlueprint, readBlueprints, writeBlueprints } from "@/lib/blueprintStorage";
+import { edited, pending, acknowledge, reconcile, saveRows, chooseDraft, hasBlueprintContent } from "@/lib/draftSync";
 import { shiftCalendarMonth } from "@/lib/scheduling";
 import { preferredChannelSlot } from "@/lib/productionInsights";
 
@@ -59,8 +62,6 @@ function formatYMD(d: Date) {
   return `${y}-${m}-${day}`;
 }
 
-// Retain pending edits across channel switches until the cloud acknowledges them.
-const pendingEdits = new Set<string>();
 
 export function BlueprintWorkspace() {
   const { isAdmin, adminViewFilter, currentUser, hydrated } = useStudio();
@@ -352,7 +353,6 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
     }
 
     const deletedId = activeBp.id;
-    pendingEdits.delete(deletedId);
     // Never delete another owner’s similarly named story.
     const matchingStory = findStoryForBlueprint(state.stories, activeBp);
     if (matchingStory) {
@@ -389,36 +389,16 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
     setTimeout(() => setCopiedField(null), 1800);
   };
 
-  const hasBlueprintContent = (b: BlueprintStory) =>
-    Boolean(
-      b.title.trim() ||
-        b.shortDescription.trim() ||
-        b.fullConcept.trim() ||
-        b.script.hook.trim() ||
-        b.script.fullNarration.trim() ||
-        b.publishing.videoTitle.trim() ||
-        b.publishing.description.trim() ||
-        b.publishing.tags?.trim() || b.alternativeTitles?.trim() ||
-        b.parts.some(part => part.scenes.some(scene => scene.visualDescription?.trim()))
-    );
-
   useEffect(() => {
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
       try {
         const parsed = readBlueprints();
-        const query = new URLSearchParams(window.location.search);
-        const queryCode = query.get("code");
-        const queryBlueprint = query.get("blueprint");
+        const matched = chooseDraft(parsed, channelOwner, window.location.search);
         const defaultOwner = channelOwner;
         if (parsed.length) {
           if (Array.isArray(parsed) && parsed.length > 0) {
-            const allowed = parsed.filter((b) => b.createdBy === channelOwner);
-            const candidates = allowed.filter((b) => queryBlueprint ? b.id === queryBlueprint : queryCode && b.code.toLowerCase() === queryCode.toLowerCase());
-            const matched = candidates.length === 1 ? candidates[0] : !queryBlueprint && !queryCode
-              ? allowed.find(b => !b.storyId && b.overallStatus !== "Ready" && b.overallStatus !== "Completed" && hasBlueprintContent(b))
-              : null;
             if (matched) {
               setBlueprints(parsed);
               setSelectedBpId(matched.id);
@@ -457,25 +437,17 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
         if (cancelled) return;
         if (!data?.configured || !Array.isArray(data.blueprints)) { setBlueprintSaveStatus("error"); return; }
         const local = readBlueprints();
-        const unsaved = new Set(local.filter(b => pendingEdits.has(b.id)).map(b => b.id));
-        const available = mergeBlueprints(data.blueprints.filter(b => !unsaved.has(b.id)), local);
-        const query = new URLSearchParams(window.location.search);
-        const queryCode = query.get("code");
-        const queryBlueprint = query.get("blueprint");
+        const available = reconcile(data.blueprints, local, true);
         const defaultOwner = channelOwner;
-        const allowed = available.filter((b) => b.createdBy === channelOwner);
-        const candidates = allowed.filter((b) => queryBlueprint ? b.id === queryBlueprint : queryCode && b.code.toLowerCase() === queryCode.toLowerCase());
-        const matched = candidates.length === 1 ? candidates[0] : !queryBlueprint && !queryCode
-              ? allowed.find(b => !b.storyId && b.overallStatus !== "Ready" && b.overallStatus !== "Completed" && hasBlueprintContent(b))
-              : null;
+        const matched = chooseDraft(available, channelOwner, window.location.search);
         if (matched) {
-          setBlueprints(available);
-          setSelectedBpId(matched.id);
+          setBlueprints(prev => reconcile(available, prev, true));
+          setSelectedBpId(prev => local.some(b => b.id === prev && pending(b)) ? prev : matched.id);
         } else {
           const nonEmpty = available.filter(hasBlueprintContent);
           const nextCode = `BP-${String(nonEmpty.length + 1).padStart(3, "0")}`;
           const fresh = createEmptyBlueprint(nextCode, "Short", defaultOwner);
-          setBlueprints([fresh, ...nonEmpty]);
+          setBlueprints(prev => [fresh, ...reconcile(nonEmpty, prev.filter(hasBlueprintContent), true)]);
           setSelectedBpId(fresh.id);
         }
         setBlueprintsCloudHydrated(true);
@@ -499,25 +471,17 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
       });
       return () => { cancelled = true; };
     }
-    const syncable = blueprints.filter(b => hasBlueprintContent(b) &&
-      (b.createdBy === channelOwner || (isAdmin && pendingEdits.has(b.id))));
+    const syncable = blueprints.filter(b => pending(b) && (isAdmin || b.createdBy === currentUser));
     if (syncable.length === 0) {
-      queueMicrotask(() => { if (!cancelled) setBlueprintSaveStatus(localSaved ? "local" : "error"); });
+      queueMicrotask(() => { if (!cancelled) setBlueprintSaveStatus(!localSaved ? "error" :
+        blueprints.some(b => b.createdBy === channelOwner && hasBlueprintContent(b)) ? "saved" : "local"); });
       return () => { cancelled = true; };
     }
     queueMicrotask(() => { if (!cancelled) setBlueprintSaveStatus("saving"); });
     const timer = setTimeout(() => {
-      fetch("/api/studio/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          blueprints: isAdmin ? syncable : syncable.filter((blueprint) => (blueprint.createdBy || "Yuvraj") === currentUser),
-        }),
-      }).then(async (res) => {
-        const result = await res.json();
-        if (!res.ok || !result.ok || !result.configured) throw new Error("Blueprint sync failed");
+      saveRows("blueprints", syncable, () => cancelled).then(() => {
         if (!cancelled) {
-          syncable.forEach(b => pendingEdits.delete(b.id));
+          setBlueprints(prev => acknowledge(prev, syncable));
           setBlueprintSaveStatus("saved");
         }
       }).catch(() => { if (!cancelled) setBlueprintSaveStatus("error"); });
@@ -535,14 +499,14 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
 
   const patchBp = (partial: Partial<BlueprintStory>) => {
     if (!canEdit || !activeBp) return;
-    pendingEdits.add(activeBp.id);
+    const revision = crypto.randomUUID();
     const today = new Date().toISOString().slice(0, 10);
     setBlueprints((prev) => {
       const exists = prev.some((b) => b.id === activeBp.id);
       const base = exists ? prev : [{ ...activeBp, createdBy: channelOwner }, ...prev];
       return base.map((b) =>
         b.id === activeBp.id
-          ? { ...b, ...partial, createdBy: b.createdBy || channelOwner, updatedAt: today }
+          ? edited({ ...b, ...partial, createdBy: b.createdBy || channelOwner, updatedAt: today }, revision)
           : b
       );
     });
@@ -1346,7 +1310,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
           <div className="space-y-3 lg:col-span-4">
             <label className={labelClass}>Thumbnail Preview</label>
             {activeBp.publishing.thumbnailDataUrl ? (
-              <img
+              <StudioImage
                 src={activeBp.publishing.thumbnailDataUrl}
                 alt="YouTube Thumbnail"
                 className="aspect-video w-full rounded-xl object-cover border border-[var(--border-card)]"
@@ -1568,8 +1532,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                 <button
                   onClick={() => {
                     const tagged = { ...parsedPreview, createdBy: channelOwner };
-                    pendingEdits.add(tagged.id);
-                    setBlueprints((prev) => [tagged, ...prev]);
+                    setBlueprints((prev) => [edited(tagged), ...prev]);
                     setSelectedBpId(tagged.id);
                     setImportOpen(false);
                     setRawMd("");
