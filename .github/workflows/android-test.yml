@@ -26,7 +26,7 @@ jobs:
           mkdir classes dex
           aapt2 compile --dir res -o res.zip
           aapt2 link -I "$sdk" --manifest AndroidManifest.xml -o base.apk res.zip
-          javac -source 8 -target 8 -bootclasspath "$sdk" -d classes StudioActivity.java
+          javac --release 8 -classpath "$sdk" -d classes StudioActivity.java
           d8 --min-api 26 --lib "$sdk" --output dex classes/studio/beyondpixal/mobile/*.class
           zip -j base.apk dex/classes.dex
           zipalign -f 4 base.apk aligned.apk
