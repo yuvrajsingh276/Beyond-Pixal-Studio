@@ -209,6 +209,9 @@ try {
   await page.getByLabel("Team comment",{exact:true}).fill("Check the intro");
   await page.getByRole("button",{name:"Add comment"}).click();
   await visible(page.getByText("Check the intro",{exact:true}));
+  await page.getByText(/^Asset library/).click();
+  await visible(page.getByText(/Reuse thumbnails/));
+  await page.screenshot({path:artifacts+"/story-tools.png",fullPage:true});
   await storyTitle.fill("Keep my original");
   await page.route("**/api/ai-story",route=>route.fulfill({json:{ok:true,story:{title:"AI version",format:"Long-form",hook:"Hi",concept:"Concept",fullNarration:"Narration",scenes:[],youtubeTitle:"Video",youtubeDescription:"Details",tags:"demo",hashtags:"#demo",thumbnailPrompt:"Sky",alternativeTitles:"Alternative"}}}));
   await page.getByRole("button",{name:"AI Story Writer",exact:true}).click();
