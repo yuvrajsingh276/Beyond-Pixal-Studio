@@ -1,26 +1,14 @@
-name: Story packages
+name: Package migration
 on:
   pull_request:
-    paths: ['src/**','tests/**','supabase/**','.github/workflows/story-packages.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  verify:
+  postgres:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
       - run: |
-          npm install --package-lock-only --ignore-scripts --no-audit --save-exact fflate@0.8.2 yaml@2.8.3 three@0.180.0
-          npm ci --ignore-scripts --no-audit
-          mkdir -p /tmp/deps
-          tar czf /tmp/deps/modules.tar.gz node_modules/{fflate,yaml,three}
-          cp package*.json /tmp/deps
-      - uses: actions/upload-artifact@v4
-        with:
-          name: story-dependencies
-          path: /tmp/deps
+          sudo systemctl start postgresql
+          sudo -u postgres psql -v ON_ERROR_STOP=1 < tests/packages.sql
