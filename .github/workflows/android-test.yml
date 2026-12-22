@@ -1,0 +1,46 @@
+name: Studio Android test APK
+on:
+  push:
+    branches: [android/studio-v1-test]
+    paths: ["mobile/**", ".github/workflows/android-test.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and verify Android test package
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          sdk="$ANDROID_HOME/platforms/android-35/android.jar"
+          if [[ ! -f "$sdk" || ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+          mkdir classes dex
+          aapt2 compile --dir res -o res.zip
+          aapt2 link -I "$sdk" --manifest AndroidManifest.xml -o base.apk res.zip
+          javac -source 8 -target 8 -bootclasspath "$sdk" -d classes StudioActivity.java
+          d8 --min-api 26 --lib "$sdk" --output dex classes/studio/beyondpixal/mobile/*.class
+          zip -j base.apk dex/classes.dex
+          zipalign -f 4 base.apk aligned.apk
+          export TEST_PASS=$(openssl rand -hex 24)
+          keytool -genkeypair -alias studio -keystore "$RUNNER_TEMP/mobile.p12" -storetype PKCS12 -storepass:env TEST_PASS -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=Beyond Pixal Studio Test"
+          apk=BeyondPixalStudio-v1.0.apk
+          apksigner sign --ks "$RUNNER_TEMP/mobile.p12" --ks-pass env:TEST_PASS --out "$apk" aligned.apk
+          apksigner verify --verbose --print-certs "$apk"
+          zipalign -c 4 "$apk"
+          aapt dump badging "$apk" | grep -E 'package:|sdkVersion|targetSdkVersion|launchable-activity|uses-permission'
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BeyondPixalStudio-Android
+          path: mobile/BeyondPixalStudio-v1.0.apk
+          if-no-files-found: error
