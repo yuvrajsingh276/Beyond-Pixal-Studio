@@ -373,6 +373,8 @@ try {
   await go("/import-story?format=md");
   await page.getByLabel("Choose story files").setInputFiles({name:"missing.md",mimeType:"text/markdown",buffer:Buffer.from("---\\nschema_version: '1.0'\\nproject_id: OT\\nstory_id: EP02\\ntitle: Missing overview\\n---\\n".replaceAll("\\n","\n"))});
   await page.getByRole("button",{name:"Add later"}).click();
+  await page.getByRole("button",{name:"Orbit",exact:true}).click();
+  await visible(page.getByText("Orbit · Existing character",{exact:true}));
   await page.getByRole("button",{name:"Confirm Import"}).click();
   await visible(page.getByText(/Import complete/));
   await heading("Missing overview");

@@ -13,6 +13,11 @@ do $$ declare
 d jsonb:='{"project_id":"OT","story_id":"EP","characters":[{"character_id":"A","version":1}],"scenes":[{"scene_id":"S","shots":[{"shot_id":"Q"}]}]}';
 s jsonb:='{"createdBy":"Advit","id":"A","title":"Test","isCompleted":false}';
 begin
+begin
+ perform commit_production('Advit',d,1,s,s,'[{"size":2}]',null,null,1);
+ raise exception 'Expected quota refusal';
+exception when others then if sqlerrm <> 'Storage full' then raise; end if; end;
+assert not exists(select from production_revisions);
 perform commit_production('Advit',d,1,s,s,'[]',null,null);
 begin
  perform commit_production('Advit',d||'{"assets":[{"sha256":"missing"}]}'::jsonb,2,s,s,'[]',s,s);

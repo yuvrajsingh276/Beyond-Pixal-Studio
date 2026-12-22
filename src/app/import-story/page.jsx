@@ -6,7 +6,7 @@ import {useStudio} from "@/context/StudioContext";
 import {Modal,Card,PageHeader,inputClass as input,primaryBtnClass as primary,secondaryBtnClass as btn} from "@/components/ui/StudioUI";
 import {markdown,modes,normalize,text,isOT,check} from "@/lib/packages/core.mjs";
 import {assign,attach,infer,pack,readFiles,maxFile} from "@/lib/packages/archive.mjs";
-import {groupDesigns} from "@/lib/packages/gallery.mjs";
+import {cover,groupDesigns} from "@/lib/packages/gallery.mjs";
 import {accept,optimize,compress} from "@/lib/packages/images.mjs";
 import {rename,prepare} from "@/lib/packages/versions.mjs";
 import {load,save,bytes,draft} from "@/lib/packages/client.mjs";
@@ -38,6 +38,7 @@ export default function Page(){
 function Workspace({owner}){
   const [db,setDb]=useState(null),[work,setWork]=useState(null),[source,setSource]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(""),[notice,setNotice]=useState(""),[file,setFile]=useState(null),[editor,setEditor]=useState(null),[selected,setSelected]=useState(0),[resume,setResume]=useState(null),[retry,setRetry]=useState(false);
   const [missing,setMissing]=useState([]),[format,setFormat]=useState(""),[approved,setApproved]=useState(false),[decision,setDecision]=useState(""),[schedule,setSchedule]=useState(false);
+  const [extraName,setExtraName]=useState("");
   const designs=db?.designs;
   const channel=useMemo(()=>groupDesigns(designs||[]),[designs]);
   const rows=db?.rows,record=rows?.[selected],raw=work?.doc,choices=work?.choices,blobs=work?.blobs;
@@ -103,7 +104,7 @@ function Workspace({owner}){
     for(const c of doc.characters)if(!doc.assets.some(a=>a.target===c.character_id)&&!channel.get(c.character_id)?.[0].assets.length)gaps.push(c.name+" reference");
     gaps.push(...review.missing);
     setMissing(gaps);setApproved(false);setDecision("");setSchedule(!!doc.upload_date);
-    setWork({...data,doc,choices:matched,reset:false});setRetry(false);setEditor(null);setResume(null);window.scrollTo(0,0);
+    setExtraName("");setWork({...data,doc,choices:matched,reset:false});setRetry(false);setEditor(null);setResume(null);window.scrollTo(0,0);
   }
   function openFiles(files,paste=""){run(async()=>begin(await readFiles(files,paste)))}
   function patch(change){setWork({...work,doc:{...raw,...change}})}
@@ -149,9 +150,24 @@ function Workspace({owner}){
   const thumb=doc?.assets.find(a=>a.category==="Thumbnail")||doc?.assets.find(a=>a.type?.startsWith("image/"));
 
   const newNames=doc?.characters.filter(c=>!channel.has(c.character_id)).map(c=>c.name)||[];
+  function includeCharacter(character){
+    const id=character.character_id;
+    if(raw.characters.some(c=>c.character_id===id))return;
+    setApproved(false);
+    patch({characters:[...raw.characters,character]});
+    setExtraName("");
+  }
+  function addName(){
+    const name=extraName.trim();
+    if(!name)return;
+    const existing=[...channel.values()].find(([v])=>v.character.name.toLowerCase()===name.toLowerCase());
+    if(existing)includeCharacter(existing[0].character);
+    else includeCharacter({character_id:crypto.randomUUID(),name});
+  }
   function link(from,to){
     if(!to)return;
     const copy=structuredClone(raw);
+    setApproved(false);
     rename(copy,from,to);
     copy.characters=copy.characters.map(c=>c.character_id===to?{character_id:to,name:channel.get(to)[0].character.name}:c);
     setWork({...work,doc:copy,choices:{...choices,[to]:{action:"reuse"}}});
@@ -214,6 +230,14 @@ function Workspace({owner}){
         <p className={muted}>{doc.duration_seconds}s · {doc.fps} FPS · {Math.round(doc.duration_seconds*doc.fps)} frames · {text(doc.resolution)}</p></div>
       </Card>}
       {work&&<>
+        <Panel title="Add a character" open={!raw.characters.length}>
+          <div className={row}>
+            <input className={input+" flex-1 min-w-0"} aria-label="Character name" placeholder="Character name" value={extraName} maxLength={120} onChange={e=>setExtraName(e.target.value)}/>
+            <button type="button" className={btn} disabled={!extraName.trim()} onClick={addName}>Add</button>
+          </div>
+          <div className={grid}>{[...channel.values()].map(([v])=>v).filter(v=>!v.archived&&!raw.characters.some(c=>c.character_id===v.character.character_id)&&v.character.name.toLowerCase().includes(extraName.trim().toLowerCase())).map(v=>
+            <div key={v.character.character_id} className="min-w-0"><Thumb asset={cover(v)} get={get} show={()=>includeCharacter(v.character)}/><button className="w-full py-2 text-sm font-semibold" onClick={()=>includeCharacter(v.character)}>{v.character.name}</button></div>)}</div>
+        </Panel>
         {raw.characters.map(c=>{
           const k=c.character_id,v=channel.get(k),ch=choices[k]||{};
           return <Panel key={k} title={c.name+(v?" · Existing character":" · New character")} open={!!v}>
@@ -274,11 +298,17 @@ function Workspace({owner}){
       </>}
       {doc&&<>
         <Panel title="Episode characters" open>
-          <div className={grid}>{(doc.characters.map(c=>[c.character_id,[{character:c,assets:doc.assets.filter(a=>a.target===c.character_id)}]])).map(([id,versions])=><div className="min-w-0 space-y-2" key={id}>
-            <Thumb asset={versions[0].assets.find(a=>a.type?.startsWith("image/"))} get={get} show={show}/>
-            <strong>{text(versions[0].character.name)||id}</strong>
-            {versions.map(({character:c,assets})=><details key={c.version}><summary className="cursor-pointer py-2">v{c.version} {c.locked?"· Locked":""}</summary><Fields data={c}/>{assets.map(a=><button className="block py-2 text-left underline" key={a.path} onClick={()=>show(a)}>{a.category}</button>)}</details>)}
-          </div>)}</div>
+          <div className={grid}>{doc.characters.map(c=>{
+            const refs=doc.assets.filter(a=>a.target===c.character_id);
+            const image=cover({character:c,assets:refs});
+            return <div key={c.character_id} className="min-w-0 space-y-2">
+              <Thumb asset={image} get={get} show={show}/>
+              <strong className="block">{c.name}</strong>
+              {refs.length>1&&<details><summary className="cursor-pointer py-2 text-sm">{refs.length} images</summary>
+                {refs.filter(a=>a!==image).map(a=><Thumb key={a.path} asset={a} get={get} show={show}/>)}
+              </details>}
+            </div>;
+          })}</div>
         </Panel>
         <Panel title="Scene timeline & storyboards" open>
           {doc.scenes.map(s=><Panel key={s.scene_id} title={s.scene_id+" · "+(text(s.title)||s.duration_seconds+"s")+" · "+s.start_seconds+"–"+s.end_seconds+"s"}>
