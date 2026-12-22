@@ -1,4 +1,6 @@
 "use client";
+import StorageNotice from "@/components/cast/StorageNotice";
+import {NewStory} from "@/components/cast/NewStory";
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -48,6 +50,8 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   analytics: BarChart3,
   reports: BarChart3,
   team: Users,
+  characters: Users,
+  storage: HardDrive,
   settings: Settings,
   "youtube-analysis": TrendingUp,
 };
@@ -184,9 +188,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Navigation Links */}
         <nav aria-label="Workspace navigation" className="flex-1 overflow-y-auto px-3 py-3 space-y-5">
-          <Link href="/stories" className="gk-btn-primary w-full">+ New Story</Link>
+          <NewStory className="gk-btn-primary w-full"/>
           {NAV_GROUPS.map((group) => {
-          const items = NAV_ITEMS.filter(i => i.group === group && !["stories","completed"].includes(i.id));
+          const items = NAV_ITEMS.filter(i => i.group === group && (i.id!=="storage"||isAdmin) && !["stories","completed"].includes(i.id));
             return (
               <div key={group}>
                 <div className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-widest text-[var(--text-muted)]/70">
@@ -300,10 +304,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </div>
               )}
             </div>
-            <Link href="/stories" className="gk-btn-primary mb-3 w-full" onClick={()=>setMobileMenuOpen(false)}>+ New Story</Link>
+            <NewStory className="gk-btn-primary mb-3 w-full" closeMenu={()=>setMobileMenuOpen(false)}/>
             <div className="grid gap-4 sm:grid-cols-2">
               {NAV_GROUPS.map((group) => {
-          const items = NAV_ITEMS.filter(i => i.group === group && !["stories","completed"].includes(i.id));
+          const items = NAV_ITEMS.filter(i => i.group === group && (i.id!=="storage"||isAdmin) && !["stories","completed"].includes(i.id));
                 return (
                   <div key={group} className="space-y-1">
                     <div className="px-2 text-[10px] font-semibold uppercase tracking-widest text-[var(--text-muted)]/75">
@@ -355,7 +359,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Desktop Sticky Frosted Top Utility Bar */}
         <header className="hidden lg:sticky lg:top-0 lg:z-20 lg:flex lg:h-16 lg:items-center lg:justify-between border-b border-[var(--border-card)] bg-[var(--bg-page)]/80 px-8 backdrop-blur-md">
           <div className="flex items-center gap-2.5 text-xs text-[var(--text-muted)]">
-            <span className="font-semibold text-[var(--text-primary)]">{activeChannel}</span><span>·</span><span>{activeNav.label}</span>
+            <span className="font-semibold text-[var(--text-primary)]">{activeChannel}</span><span>·</span><span>{pathname==="/import-story"?"Import Story":activeNav.label}</span>
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -375,6 +379,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {storySyncStatus==="error" && <button type="button" onClick={retryStorySync} className="gk-btn-secondary">Retry sync</button>}
             {storySyncStatus === "error" && !supabaseConnected && <Link className="underline" href="/settings">Check connection settings</Link>}
           </div>}
+          {isAdmin && pathname!=="/storage" && <StorageNotice/>}
           {children}
         </main>
 

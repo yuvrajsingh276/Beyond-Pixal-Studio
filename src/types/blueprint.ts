@@ -79,6 +79,7 @@ export interface SoundDesignPlan {
 }
 
 export interface BlueprintScene {
+  characterIds?: string[];
   id: string;
   sceneNumber: number;
   title: string;
@@ -189,6 +190,7 @@ export interface ProductionAssignment {
 }
 
 export interface BlueprintStory {
+  cast?: Array<{id:string;version:number}>;
   initialPublishingDefaults?: { hashtags: string; playlist: string };
   productionType?: "AI Video" | "3D Animation" | "Motion Graphics" | "Hybrid";
   id: string;

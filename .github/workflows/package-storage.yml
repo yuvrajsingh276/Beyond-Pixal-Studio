@@ -1,0 +1,63 @@
+name: Package storage integration
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/lib/packages/**'
+      - 'src/app/api/packages/**'
+      - 'supabase/migrations/*packages.sql'
+      - 'tests/package-storage.*'
+      - '.github/workflows/package-storage.yml'
+permissions:
+  contents: read
+jobs:
+  storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_APP_URL: http://localhost:3100
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.75.0
+      - name: Start disposable Supabase with Studio fixtures
+        run: |
+          mkdir -p /tmp/bps-stack
+          cd /tmp/bps-stack
+          supabase init
+          supabase start -x studio,mailpit,imgproxy,edge-runtime,logflare,vector,realtime,postgres-meta > /dev/null
+          supabase status -o json > "$RUNNER_TEMP/stack.json"
+          key=$(jq -er .SERVICE_ROLE_KEY "$RUNNER_TEMP/stack.json")
+          echo "::add-mask::$key"
+          echo "SUPABASE_SERVICE_ROLE_KEY=$key" >> "$GITHUB_ENV"
+          cd "$GITHUB_WORKSPACE"
+          psql "$(jq -er .DB_URL "$RUNNER_TEMP/stack.json")" -v ON_ERROR_STOP=1 -f tests/package-storage.sql
+          for name in BPS_SESSION_SECRET ADVIT_PASSWORD; do
+            value=$(openssl rand -hex 24)
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+      - run: npm ci
+      - name: Test storage and database through Next API
+        run: |
+          npm install --prefix /tmp/bps-http --no-save --package-lock=false playwright@1.58.2
+          node_modules/.bin/next dev --hostname 127.0.0.1 --port 3100 > /tmp/bps-dev.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 45); do
+            if curl -s http://localhost:3100/api/auth/session > /dev/null; then break; fi
+            sleep 2
+          done
+          node tests/package-storage.mjs
+      - name: Remove disposable stack
+        if: always()
+        run: |
+          cd /tmp/bps-stack
+          supabase stop --no-backup

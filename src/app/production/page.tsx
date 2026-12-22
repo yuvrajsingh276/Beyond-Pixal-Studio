@@ -1,4 +1,5 @@
 "use client";
+import {NewStory} from "@/components/cast/NewStory";
 
 import { useMemo, useState } from "react";
 import {StoryCover,useStoryCovers} from "@/components/StoryCover";
@@ -142,8 +143,8 @@ export default function ProductionWorkspacePage() {
   if (!hydrated) return <p role="status" className="p-4 text-sm">Loading production workspace…</p>;
   return (
     <div className="space-y-4">
-      <PageHeader title="Production Workspace" subtitle="Plan, assign and review videos." actions={<div className="calendar-actions flex gap-2">
-        <Link href="/stories" className={primaryBtnClass}><Plus className="h-4 w-4"/>New Story</Link>
+      <PageHeader title="Production Workspace" subtitle="Plan, assign and review videos." actions={<div className="flex flex-wrap gap-2">
+        <NewStory/>
         <Link className={secondaryBtnClass} href="/completed">Completed ({visible.length-active})</Link>
       </div>}/>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -181,6 +182,7 @@ export default function ProductionWorkspacePage() {
               <StoryMeta story={story} completed={isStoryCompleted(story.id)} />
           <div className="mt-auto flex flex-wrap gap-2">
             <Link className={secondaryBtnClass+" flex-1"} href={"/stories/"+encodeURIComponent(story.id)}>Open story</Link>
+            {"packageProject" in story && <Link className={secondaryBtnClass} href={"/import-story?story="+encodeURIComponent(story.id)}>Assets & shots</Link>}
             {(story.createdBy==="Shuvashish"||story.createdBy==="Advit") && <Link className={secondaryBtnClass}
               onClick={()=>{if(isAdmin && (story.createdBy==="Shuvashish"||story.createdBy==="Advit")) setAdminViewFilter(story.createdBy);}}
               href={story.blueprintId?"/stories?blueprint="+encodeURIComponent(story.blueprintId):"/stories?code="+encodeURIComponent(story.code)}>Edit</Link>}

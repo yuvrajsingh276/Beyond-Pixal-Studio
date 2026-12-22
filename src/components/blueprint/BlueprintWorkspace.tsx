@@ -1,4 +1,6 @@
 "use client";
+import {CastField,CastProvider} from "@/components/cast/Gallery";
+import {NewStory} from "@/components/cast/NewStory";
 
 import { StudioImage } from "@/components/StudioImage";
 
@@ -76,7 +78,7 @@ export function BlueprintWorkspace() {
       <p className="mt-2">Choose a YouTube channel in the navigation menu to start a story.</p>
     </Card>;
   }
-  return <ChannelEditor key={owner} channelOwner={owner} />;
+  return <CastProvider key={owner} owner={owner}><ChannelEditor channelOwner={owner} /></CastProvider>;
 }
 
 function ChannelEditor({ channelOwner }: { channelOwner: string }) {
@@ -504,6 +506,19 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
     return list.length > 0 ? list : [{ ...EMPTY_BLUEPRINT_TEMPLATE, createdBy: channelOwner }];
   }, [blueprints, channelOwner]);
 
+  const createStory=React.useCallback(()=>{
+    if(!canEdit)return;
+    const code="BP-"+String(blueprints.length+1).padStart(3,"0");
+    const created=newDraft(code,channelOwner);
+    setBlueprints(prev=>[created,...prev]);
+    setSelectedBpId(created.id);
+    setScheduledToast(null);
+    setSection("Concept");
+  },[canEdit,blueprints.length,channelOwner]);
+  useEffect(()=>{
+    window.addEventListener("studio-create-story",createStory);
+    return ()=>window.removeEventListener("studio-create-story",createStory);
+  },[createStory]);
   const activeBp = visibleBlueprints.find((b) => b.id === selectedBpId) ?? visibleBlueprints[0];
   const activeBpFormat = activeBp.format;
 
@@ -781,20 +796,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
               </button>
             )}
             {canEdit && (
-              <button
-                onClick={() => {
-                  const code = `BP-${String(blueprints.length + 1).padStart(3, "0")}`;
-                  const defaultOwner = channelOwner;
-                  const created = newDraft(code, defaultOwner);
-                  setBlueprints((prev) => [created, ...prev]);
-                  setSelectedBpId(created.id);
-                  setSection("Concept");
-                }}
-                className={secondaryBtnClass + " justify-center min-h-[44px] px-4 text-xs sm:text-sm whitespace-nowrap"}
-              >
-                <Plus className="h-4 w-4 shrink-0" />
-                New Story
-              </button>
+              <NewStory className={secondaryBtnClass} manual={createStory}/>
             )}
             {canEdit && (
               <button
@@ -980,6 +982,11 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
 
 
           <div>
+            <CastField cast={activeBp.cast||[]} disabled={!canEdit} change={(cast:NonNullable<BlueprintStory["cast"]>)=>{
+              patchBp({cast,parts:activeBp.parts.map(p=>({...p,scenes:p.scenes.map(s=>({...s,characterIds:s.characterIds?.filter(id=>cast.some(c=>c.id===id))}))}))});
+            }}/>
+          </div>
+          <div>
             <label className={labelClass}>Production type
               <select className={inputClass} disabled={!canEdit} value={activeBp.productionType || "Hybrid"}
                 onChange={e=>patchBp({productionType:e.target.value as BlueprintStory["productionType"]})}>
@@ -1105,6 +1112,11 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                       <Badge variant="indigo">{sc.productionMethod}</Badge>
                     </div>
 
+                    <CastField scene cast={(activeBp.cast||[]).filter(c=>sc.characterIds?.includes(c.id))} disabled={!canEdit} change={(next:NonNullable<BlueprintStory["cast"]>)=>{
+                      const merged=new Map((activeBp.cast||[]).map(c=>[c.id,c]));
+                      next.forEach(c=>merged.set(c.id,c));
+                      patchBp({cast:[...merged.values()],parts:activeBp.parts.map(p=>p.id!==part.id?p:{...p,scenes:p.scenes.map(s=>s.id!==sc.id?s:{...s,characterIds:next.map(c=>c.id)})})});
+                    }}/>
                     <div>
                       <label htmlFor={`visual-${part.id}-${sc.id}`} className={labelClass}>Scene description</label>
                       <textarea id={`visual-${part.id}-${sc.id}`}

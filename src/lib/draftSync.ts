@@ -35,7 +35,7 @@ export function reconcile<T extends Row>(cloud: T[], local: T[], retainLocal = f
 
 export function hasBlueprintContent(b: BlueprintStory) {
   const p = b.publishing;
-  return Boolean(pending(b) || b.comments?.length || b.storyId || [
+  return Boolean(pending(b) || b.cast?.length || b.comments?.length || b.storyId || [
     b.title, b.shortDescription, b.fullConcept, b.script.hook, b.script.fullNarration,
     p.videoTitle, p.description, p.tags, b.alternativeTitles, p.thumbnailPrompt,
     p.thumbnailName, p.thumbnailDataUrl, p.youtubeUrl, p.publishingDate,
@@ -47,6 +47,7 @@ export function hasBlueprintContent(b: BlueprintStory) {
 
 export function chooseDraft(rows: BlueprintStory[], owner: string, search: string) {
   const query = new URLSearchParams(search);
+  if (query.get("create")==="1") return undefined;
   const id = query.get("blueprint");
   const code = query.get("code");
   const allowed = rows.filter(b => b.createdBy === owner);

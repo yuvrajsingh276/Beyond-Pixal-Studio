@@ -16,7 +16,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: node --experimental-strip-types --test tests/phase1.test.mjs tests/phase3.test.mjs tests/phase4.test.mjs tests/phase5.test.mjs
+      - run: node --experimental-strip-types --test tests/phase1.test.mjs tests/phase3.test.mjs tests/phase4.test.mjs tests/phase5.test.mjs tests/packages.test.mjs
       - run: npx next typegen
       - run: npm run typecheck
       - run: npm run lint
