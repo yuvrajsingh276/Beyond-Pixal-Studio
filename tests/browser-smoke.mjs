@@ -181,9 +181,11 @@ try {
   await page.getByRole("button",{name:"Zoom hero.png"}).click();
   await visible(page.getByRole("dialog",{name:"Reference image"}));
   await page.keyboard.press("Escape");
-  const downloading=page.waitForEvent("download");
-  await page.getByRole("link",{name:"Download hero.png"}).click();
-  const webp=await downloading;
+  await visible(page.getByRole("dialog",{name:"Import story"}));
+  const downloadLink=page.getByRole("link",{name:"Download hero.png"});
+  await visible(downloadLink);
+  assert.equal(await downloadLink.getAttribute("download"),"hero.webp");
+  const [webp]=await Promise.all([page.waitForEvent("download"),downloadLink.click({timeout:5000})]);
   assert.equal(webp.suggestedFilename(),"hero.webp");
   const stream=await webp.createReadStream();
   const chunks=[];

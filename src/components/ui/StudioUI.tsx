@@ -137,7 +137,7 @@ export function Modal({
 
   if (!open) return null;
   return (
-    <dialog ref={dialogRef} aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); onClose(); }}
+    <dialog ref={dialogRef} aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); event.stopPropagation(); onClose(); }}
       className={`fixed inset-x-0 bottom-0 top-auto m-0 mx-auto max-h-[92dvh] w-full overflow-hidden rounded-t-[20px] border border-[var(--border-card)] bg-[var(--bg-card)] text-[var(--text-primary)] shadow-2xl backdrop:bg-black/70 sm:inset-y-0 sm:my-auto sm:rounded-[20px] ${maxWidth}`}>
       <div className="flex max-h-[92dvh] flex-col">
         <div className="flex items-center justify-between border-b border-[var(--border-card)] px-5 py-4">
