@@ -68,7 +68,7 @@ try {
   await heading("Production Workspace");
   await visible(page.getByRole("link",{name:title,exact:true}));
   await page.getByRole("button",{name:"Filters",exact:true}).click();
-  await page.getByLabel("Production status",{exact:true}).selectOption("In production");
+  await page.getByRole("dialog").getByRole("combobox",{name:"Production status",exact:true}).selectOption("In production");
   await page.getByRole("button",{name:/Show results/}).click();
   await visible(page.getByRole("link",{name:title,exact:true}));
   await page.screenshot({path:artifacts+"/workspace.png",fullPage:true});
@@ -183,7 +183,7 @@ try {
   await visible(page.getByText("YouTube not connected",{exact:true}));
   await channel.selectOption("Shuvashish");
   await visible(page.getByText("YouTube Channel 1",{exact:true}).first());
-  await visible(page.getByText(title,{exact:true}).first());
+  await visible(page.getByRole("link").filter({hasText:title}).first());
   assert.equal(await page.getByText("Channel Score",{exact:true}).count(),0);
   await page.screenshot({path:artifacts+"/youtube-queue.png",fullPage:true});
   await page.route("**/api/youtube/status**",route=>route.fulfill({json:{configured:true,channels:{Shuvashish:{connected:true,channel:{title:"Demo",views:"120",subscribers:"4"}}}}}));

@@ -248,15 +248,10 @@ export default function SettingsPage() {
                   </Badge>
                 </div>
                 <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                  {supaStatus?.message ||
-                    (supabaseConnected
-                      ? "Cloud PostgreSQL sync is active for stories, blueprints & users."
-                      : "Saved on this device. Cloud storage is not connected.")}
+                  {(supaStatus?.connected ?? supabaseConnected) ? "Cloud storage is available." : "Cloud storage is unavailable. Check your connection."}
                 </p>
               </div>
-              <div className="border-t border-[var(--border-card)] pt-3 text-[11px] font-mono text-[var(--text-muted)]">
-                Mode: {supaStatus?.connected ?? supabaseConnected ? "Cloud Sync (PostgreSQL)" : "Local Fallback"}
-              </div>
+
             </Card>
 
             {/* 2. Gemini AI Card */}
@@ -273,13 +268,11 @@ export default function SettingsPage() {
                 </div>
                 <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                   {supaStatus?.geminiConfigured
-                  ? "Key configured. Availability is checked when you use AI."
+                    ? "AI writing is configured. Availability is checked when you use it."
                     : "AI writing is not configured. Contact the workspace admin."}
                 </p>
               </div>
-              <div className="border-t border-[var(--border-card)] pt-3 text-[11px] font-mono text-[var(--text-muted)]">
-                Key Status: {supaStatus?.geminiConfigured ? "Configured (Server-side)" : "Missing"}
-              </div>
+
             </Card>
 
             {/* 3. YouTube Data API Card */}
@@ -303,7 +296,7 @@ export default function SettingsPage() {
                       ? "Connected"
                       : ytStatus?.oauthConfigured
                       ? "Ready to Connect"
-                      : "OAuth Not Set"}
+                      : "Setup required"}
                   </Badge>
                 </div>
                 <div className="space-y-2">
@@ -348,14 +341,12 @@ export default function SettingsPage() {
                 </div>
               </div>
               <div className="border-t border-[var(--border-card)] pt-3 flex items-center justify-between text-[11px]">
-                <span className="font-mono text-[var(--text-muted)]">
-                  OAuth: {ytStatus?.oauthConfigured ? "Ready" : "Missing Keys"}
-                </span>
+
                 <Link
                   href="/youtube-analysis"
                   className="inline-flex items-center gap-1 font-semibold text-[#2563EB] hover:underline"
                 >
-                  Open YT Analysis
+                  Open YouTube Analysis
                   <ExternalLink className="h-3 w-3" />
                 </Link>
               </div>
@@ -403,7 +394,7 @@ export default function SettingsPage() {
           </div>
           <Badge variant={supabaseConnected ? "green" : "amber"}>
             <ShieldCheck className="h-3 w-3" />
-            {supabaseConnected ? "Supabase Auth Store" : "Server Session"}
+            {supabaseConnected ? "Cloud account" : "Local session"}
           </Badge>
         </div>
 

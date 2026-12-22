@@ -91,7 +91,7 @@ export default function OverviewPage() {
   >([]);
 
   useEffect(() => {
-    fetch("/api/youtube/status?owner=ALL", { cache: "no-store" })
+    fetch("/api/youtube/status", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!data?.channels) return;

@@ -116,7 +116,7 @@ function ReviewEditor({ story, isAdmin, onReview }: {
 }
 
 export default function ProductionWorkspacePage() {
-  const { state, hydrated, isVisibleToViewer, isStoryCompleted, isAdmin, currentUser, updateState, setStoryProductionStep, setEpisodeCompleted } = useStudio();
+  const { state, hydrated, isVisibleToViewer, isStoryCompleted, isAdmin, currentUser, setAdminViewFilter, updateState, setStoryProductionStep, setEpisodeCompleted } = useStudio();
   const cover=useStoryCovers();
   const [filters,setFilters]=useState(false);
   const [more,setMore]=useState<Story|null>(null);
@@ -161,8 +161,8 @@ export default function ProductionWorkspacePage() {
         </div>
         <Modal open={filters} onClose={()=>setFilters(false)} title="Filter stories">
         <div className="space-y-4">
-          <label className={labelClass}>Format<select value={format} onChange={(event) => setFormat(event.target.value)} className={inputClass}><option>All</option><option>Short</option><option>Long-form</option></select></label>
-          <label className={labelClass}>Production status<select value={status} onChange={(event) => setStatus(event.target.value)} className={inputClass}><option>All</option><option>In production</option><option>Completed</option></select></label>
+          <label className={labelClass}>Format<select aria-label="Video format" value={format} onChange={(event) => setFormat(event.target.value)} className={inputClass}><option>All</option><option>Short</option><option>Long-form</option></select></label>
+          <label className={labelClass}>Production status<select aria-label="Production status" value={status} onChange={(event) => setStatus(event.target.value)} className={inputClass}><option>All</option><option>In production</option><option>Completed</option></select></label>
           <div className="flex flex-wrap gap-2"><button className={secondaryBtnClass} onClick={()=>{setFormat("All");setStatus("All");}}>Clear filters</button><button className={primaryBtnClass} onClick={()=>setFilters(false)}>Show results ({ordered.length})</button></div>
         </div></Modal>
         <Modal open={!!more} onClose={()=>setMore(null)} title="Story actions">
@@ -181,7 +181,9 @@ export default function ProductionWorkspacePage() {
               <StoryMeta story={story} completed={isStoryCompleted(story.id)} />
           <div className="mt-auto flex flex-wrap gap-2">
             <Link className={secondaryBtnClass+" flex-1"} href={"/stories/"+encodeURIComponent(story.id)}>Open story</Link>
-            {story.blueprintId && <Link className={secondaryBtnClass} href={"/stories?blueprint="+encodeURIComponent(story.blueprintId)}>Edit</Link>}
+            {(story.createdBy==="Shuvashish"||story.createdBy==="Advit") && <Link className={secondaryBtnClass}
+              onClick={()=>{if(isAdmin && (story.createdBy==="Shuvashish"||story.createdBy==="Advit")) setAdminViewFilter(story.createdBy);}}
+              href={story.blueprintId?"/stories?blueprint="+encodeURIComponent(story.blueprintId):"/stories?code="+encodeURIComponent(story.code)}>Edit</Link>}
             <button className={secondaryBtnClass} aria-label={"More actions for "+story.title} onClick={()=>setMore(story)}>•••</button>
           </div>
             </Card>
