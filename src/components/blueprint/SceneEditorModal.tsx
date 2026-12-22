@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Upload } from "lucide-react";
+import { MediaUpload } from "@/components/MediaUpload";
 import {
   BlueprintScene,
   ProductionMethod,
@@ -12,9 +12,7 @@ import {
   Modal,
   inputClass,
   labelClass,
-  secondaryBtnClass,
 } from "@/components/ui/StudioUI";
-import { PillNav } from "@/components/reactbits";
 
 const METHODS: ProductionMethod[] = [
   "Blender 3D",
@@ -28,15 +26,7 @@ const METHODS: ProductionMethod[] = [
 const TASK_STATUSES: TaskStatus[] = ["Not Started", "In Progress", "Review", "Approved"];
 const APPROVALS: ApprovalStatus[] = ["Draft", "In Review", "Approved", "Needs Revision"];
 
-type SceneTab =
-  | "overview"
-  | "narration"
-  | "visual"
-  | "ai"
-  | "blender"
-  | "sound"
-  | "editing"
-  | "files";
+type SceneTab = "script" | "visual" | "production";
 
 export function SceneEditorModal({
   scene,
@@ -44,7 +34,7 @@ export function SceneEditorModal({
   open,
   onClose,
   onChange,
-  canEdit,
+  canEdit, owner, productionType,
 }: {
   scene: BlueprintScene | null;
   partTitle: string;
@@ -52,29 +42,17 @@ export function SceneEditorModal({
   onClose: () => void;
   onChange: (updated: BlueprintScene) => void;
   canEdit: boolean;
+  owner: string;
+  productionType: string;
 }) {
-  const [tab, setTab] = useState<SceneTab>("overview");
+  const [tab, setTab] = useState<SceneTab>("script");
+  const [advanced, setAdvanced] = useState(false);
 
   if (!scene) return null;
 
   const patch = (partial: Partial<BlueprintScene>) => {
     if (!canEdit) return;
     onChange({ ...scene, ...partial });
-  };
-
-  const handleAudioUpload = (file: File) => {
-    if (!canEdit) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      patch({
-        voiceover: {
-          ...scene.voiceover,
-          audioFileName: file.name,
-          audioDataUrl: typeof reader.result === "string" ? reader.result : undefined,
-        },
-      });
-    };
-    reader.readAsDataURL(file);
   };
 
   return (
@@ -85,25 +63,15 @@ export function SceneEditorModal({
       maxWidth="max-w-4xl"
     >
       <div className="space-y-5">
-        <div className="overflow-x-auto pb-1">
-          <PillNav
-            activeKey={tab}
-            onSelect={(k) => setTab(k as SceneTab)}
-            items={[
-              { key: "overview", label: "Overview" },
-              { key: "narration", label: "Narration" },
-              { key: "visual", label: "Visual Direction" },
-              { key: "ai", label: "AI Generation" },
-              { key: "blender", label: "Blender Production" },
-              { key: "sound", label: "Sound Design" },
-              { key: "editing", label: "Editing" },
-              { key: "files", label: "Files & References" },
-            ]}
-          />
+        <div className="grid grid-cols-3 gap-1">
+          {(["script","visual","production"] as const).map((key,i)=><button type="button" key={key}
+            className={"min-h-12 rounded-xl px-1 text-xs font-semibold " + (tab === key ? "bg-blue-700 text-white":"bg-[var(--bg-elevated)]")}
+            aria-pressed={key===tab} onClick={()=>setTab(key)}>{["Scene & Script","Visual & AI","Production"][i]}</button>)}
         </div>
+        {productionType !== "Hybrid" && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={advanced} onChange={e=>setAdvanced(e.target.checked)}/>Show all tools · {productionType}</label>}
 
         {/* 1. OVERVIEW */}
-        {tab === "overview" && (
+        {tab === "script" && (
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className={labelClass}>Scene Title</label>
@@ -198,7 +166,7 @@ export function SceneEditorModal({
         )}
 
         {/* 2. NARRATION & VOICEOVER */}
-        {tab === "narration" && (
+        {tab === "script" && (
           <div className="space-y-4">
             <div>
               <label className={labelClass}>Exact Narration Text</label>
@@ -357,19 +325,7 @@ export function SceneEditorModal({
               <label className={labelClass}>Generated Audio Upload & Playback</label>
               <div className="flex flex-wrap items-center gap-3">
                 {canEdit && (
-                  <label className={secondaryBtnClass + " cursor-pointer text-xs"}>
-                    <Upload className="h-3.5 w-3.5" />
-                    {scene.voiceover.audioFileName || "Upload Audio (.wav / .mp3)"}
-                    <input
-                      type="file"
-                      accept="audio/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) handleAudioUpload(f);
-                      }}
-                    />
-                  </label>
+                <MediaUpload owner={owner} kind="audio" onSave={(audioDataUrl,audioFileName)=>patch({voiceover:{...scene.voiceover,audioDataUrl,audioFileName}})}/>
                 )}
                 {scene.voiceover.audioDataUrl && (
                   <audio controls src={scene.voiceover.audioDataUrl} className="h-10 flex-1 min-w-[200px]" />
@@ -481,7 +437,7 @@ export function SceneEditorModal({
         )}
 
         {/* 4. AI GENERATION */}
-        {tab === "ai" && (
+        {tab === "visual" && (advanced || productionType === "AI Video" || productionType === "Hybrid") && (
           <div className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
@@ -666,7 +622,7 @@ export function SceneEditorModal({
         )}
 
         {/* 5. BLENDER PRODUCTION */}
-        {tab === "blender" && (
+        {tab === "production" && (advanced || productionType === "3D Animation" || productionType === "Hybrid") && (
           <div className="space-y-4">
             <div className="grid gap-2 sm:grid-cols-5">
               {(
@@ -801,7 +757,7 @@ export function SceneEditorModal({
         )}
 
         {/* 6. SOUND DESIGN */}
-        {tab === "sound" && (
+        {tab === "production" && (
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className={labelClass}>Background Music</label>
@@ -872,7 +828,7 @@ export function SceneEditorModal({
         )}
 
         {/* 7. EDITING */}
-        {tab === "editing" && (
+        {tab === "production" && (
           <div className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
@@ -908,7 +864,7 @@ export function SceneEditorModal({
         )}
 
         {/* 8. FILES & REFERENCES */}
-        {tab === "files" && (
+        {tab === "production" && (
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className={labelClass}>Reference Files / URLs</label>

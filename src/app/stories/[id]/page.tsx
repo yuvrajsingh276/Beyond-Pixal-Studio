@@ -142,7 +142,7 @@ function StoryDetailContent() {
   const ytHashtags =
     matchingBp?.publishing.hashtags || "#beyondpixels #3danimation #hinglish";
   const ytPlaylist = matchingBp?.publishing.playlist || "What If? — 3D Simulations";
-  const ytStatus = matchingBp?.publishing.publishingStatus || (completed ? "Published" : "Scheduled");
+  const ytStatus = completed ? "Marked published" : "Scheduled";
   const thumbPrompt = matchingBp?.publishing.thumbnailPrompt || "";
   const thumbUrl = matchingBp?.publishing.thumbnailDataUrl;
 
@@ -505,7 +505,11 @@ function StoryDetailContent() {
                     key={st.step}
                     type="button"
                     disabled={!canEdit}
-                    onClick={() => setStoryProductionStep(story.id, st.step)}
+                    onClick={() => {
+                      if (st.step===6 && !completed && !window.confirm("Confirm this video is already published. This does not upload it.")) return;
+                      if (completed && st.step<6 && !window.confirm("Return this video to production? YouTube is unchanged.")) return;
+                      setStoryProductionStep(story.id, st.step);
+                    }}
                     className={`flex flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-left transition ${
                       done
                         ? completed
@@ -543,13 +547,13 @@ function StoryDetailContent() {
             className={completed ? secondaryBtnClass : primaryBtnClass}
           >
             <PlaySquare className="h-4 w-4" />
-            YouTube SEO &amp; Upload
+            YouTube SEO
           </Link>
           {completed ? (
             <>
               <span className="gk-btn-whatsapp pointer-events-none">
                 <CheckCircle2 className="h-4 w-4" />
-                Uploaded &amp; Completed
+                Marked published
               </span>
               <button
                 type="button"
@@ -563,11 +567,11 @@ function StoryDetailContent() {
           ) : (
             <button
               type="button"
-              onClick={() => setEpisodeCompleted(story.id, true)}
+            onClick={() => { if(window.confirm("Confirm this video is already published. This does not upload it.")) setEpisodeCompleted(story.id, true); }}
               className={secondaryBtnClass}
             >
               <CheckCircle2 className="h-4 w-4" />
-              Mark as Uploaded
+            Mark published
             </button>
           )}
         </div>

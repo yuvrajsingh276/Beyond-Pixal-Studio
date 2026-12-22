@@ -189,6 +189,7 @@ export interface ProductionAssignment {
 }
 
 export interface BlueprintStory {
+  productionType?: "AI Video" | "3D Animation" | "Motion Graphics" | "Hybrid";
   id: string;
   storyId?: string;
   code: string;

@@ -5,6 +5,9 @@ export interface SeoSnapshot {
   title: string;
   score: number;
   grade: string;
+  description?: string;
+  tags?: string[];
+  privacyStatus?: "public" | "unlisted" | "private";
   tagCount: number;
   target: "youtube" | "queue";
 }
@@ -38,7 +41,7 @@ export function saveSeoSnapshot(
   try {
     window.localStorage.setItem(SNAPSHOT_STORAGE_KEY, JSON.stringify(updated));
   } catch {
-    // ignore quota errors
+    return [];
   }
   return updated.filter((s) => s.videoId === entry.videoId);
 }

@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useStudio } from "@/context/StudioContext";
 import { FORMAT_COLOR_THEMES } from "@/lib/formatColors";
-import { createEmptyBlueprint } from "@/data/blueprintSample";
+import { newDraft, channelDefaults } from "@/lib/studioPreferences";
 import { readBlueprints, writeBlueprints } from "@/lib/blueprintStorage";
 import { shiftCalendarMonth } from "@/lib/scheduling";
 import { VideoFormat } from "@/types/studio";
@@ -65,10 +65,8 @@ export default function DashboardPage() {
     if (adminViewFilter === "Advit" || adminViewFilter === "Shuvashish") {
       setQuickOwner(adminViewFilter);
     }
-    // Suggest Short on Mon/Wed/Fri, Long otherwise (user can freely toggle either!)
-    const [y, m, d] = dateStr.split("-").map(Number);
-    const dow = y && m && d ? new Date(y, m - 1, d).getDay() : 1;
-    setQuickFormat(dow === 1 || dow === 3 || dow === 5 ? "Short" : "Long-form");
+    const target = isAdmin ? (adminViewFilter === "Advit" || adminViewFilter === "Shuvashish" ? adminViewFilter : quickOwner) : currentUser;
+    setQuickFormat(channelDefaults(target).format);
   };
 
   const handleQuickCreate = (openFullEditor: boolean) => {
@@ -76,7 +74,7 @@ export default function DashboardPage() {
     const cleanTitle = quickTitle.trim();
     const targetOwner = isAdmin ? quickOwner : currentUser;
     const code = `BP-${String(state.stories.length + 1).padStart(3, "0")}`;
-    const bp = createEmptyBlueprint(code, quickFormat, targetOwner);
+    const bp = newDraft(code, targetOwner, quickFormat);
     bp.title = cleanTitle;
     bp.fullConcept = quickNotes.trim();
     bp.shortDescription = quickNotes.trim();
@@ -145,18 +143,11 @@ export default function DashboardPage() {
     [visibleStories, isStoryCompleted]
   );
 
-  const nextShort = useMemo(() => {
-    return visibleStories
-      .filter((s) => !isStoryCompleted(s.id) && s.format === "Short" && s.uploadDate)
-      .sort((a, b) => (a.uploadDate || "").localeCompare(b.uploadDate || ""))[0] ?? null;
-  }, [visibleStories, isStoryCompleted]);
-
-  const nextLong = useMemo(() => {
-    return visibleStories
-      .filter((s) => !isStoryCompleted(s.id) && s.format === "Long-form" && s.uploadDate)
-      .sort((a, b) => (a.uploadDate || "").localeCompare(b.uploadDate || ""))[0] ?? null;
-  }, [visibleStories, isStoryCompleted]);
-
+  const unfinished = visibleStories.filter(s=>s.uploadDate && !isStoryCompleted(s.id)).sort((a,b)=>(a.uploadDate || "").localeCompare(b.uploadDate || ""));
+  const overdue = unfinished.filter(s=>s.uploadDate! < todayYMD);
+  const due = unfinished.filter(s=>s.uploadDate === todayYMD);
+  const nextShort = unfinished.find(s=>s.format==="Short" && s.uploadDate! > todayYMD);
+  const nextLong = unfinished.find(s=>s.format==="Long-form" && s.uploadDate! > todayYMD);
   // Current week quota (Sun-Sat containing today), including completed slots
   const thisWeekStats = useMemo(() => {
     const start = new Date(todayDate);
@@ -240,7 +231,12 @@ export default function DashboardPage() {
       />
 
       {quickSaveError && <div role="alert" className="rounded-xl border border-red-500/40 p-3 text-sm text-[var(--text-primary)]">{quickSaveError}</div>}
-      {/* Next Up Focus Strip (1-glance summary before the Calendar) */}
+      {[{label:"Overdue",list:overdue},{label:"Due today",list:due}].map(({label,list})=>list.length>0 &&
+        <details open={label==="Due today"} key={label} className="rounded-xl border border-[var(--border-card)] p-3">
+          <summary className="cursor-pointer font-semibold text-sm">{label} ({list.length}) · {list[0].title}</summary>
+          {list.map(s=><Link key={s.id} className="block py-3 text-sm underline" href={"/stories/"+encodeURIComponent(s.id)}>{s.title} · {s.uploadDate}</Link>)}
+        </details>
+      )}
       {(nextShort || nextLong) && (
         <div className="grid gap-2.5 sm:grid-cols-2">
           <Link
@@ -559,7 +555,7 @@ export default function DashboardPage() {
                       <button
                         key={member}
                         type="button"
-                        onClick={() => setQuickOwner(member)}
+                        onClick={() => {setQuickOwner(member);setQuickFormat(channelDefaults(member).format);}}
                         aria-pressed={quickOwner === member}
                         className={`inline-flex min-h-11 items-center justify-center rounded-full border text-xs font-bold transition ${
                           quickOwner === member

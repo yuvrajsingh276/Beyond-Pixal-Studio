@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, RotateCcw, ArrowLeft, Search, ArrowRight, Trash2 } from "lucide-react";
-import { AdminViewFilter, useStudio } from "@/context/StudioContext";
+import { useStudio } from "@/context/StudioContext";
 import { getFormatTheme } from "@/lib/formatColors";
 import {
   Badge,
@@ -26,8 +26,6 @@ export default function CompletedPage() {
     canEdit,
     isAdmin,
     currentUser,
-    adminViewFilter,
-    setAdminViewFilter,
     isVisibleToViewer,
   } = useStudio();
   const [filter, setFilter] = useState<"ALL" | "Short" | "Long-form">("ALL");
@@ -58,7 +56,7 @@ export default function CompletedPage() {
     <div className="space-y-6">
       <PageHeader
         title="Completed Videos"
-        subtitle="Archive of finished and uploaded videos. Open any video to review its full script and scenes."
+      subtitle="Videos marked published in the studio. Open a video to review its script and scenes."
         actions={
           <Link href="/" className={secondaryBtnClass}>
             <ArrowLeft className="h-4 w-4" />
@@ -67,23 +65,6 @@ export default function CompletedPage() {
         }
       />
 
-      {/* Admin View Switcher */}
-      {isAdmin && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[20px] border border-[#2563EB]/25 bg-[#2563EB]/6 px-4 py-2.5">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#2563EB] dark:text-[#93C5FD]">
-            Admin View
-          </span>
-          <PillNav
-            activeKey={adminViewFilter === "Yuvraj" ? "ALL" : adminViewFilter}
-            onSelect={(k) => setAdminViewFilter(k as AdminViewFilter)}
-            items={[
-              { key: "ALL", label: "All Channels" },
-              { key: "Shuvashish", label: "Shuvashish" },
-              { key: "Advit", label: "Advit" },
-            ]}
-          />
-        </div>
-      )}
 
       {/* Summary KPI Strip */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">

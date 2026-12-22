@@ -246,9 +246,11 @@ export default function YouTubeVideoDetailPage() {
       title,
       score: seoScore.totalScore,
       grade: seoScore.grade,
+    description, tags:[...tags], privacyStatus,
       tagCount: tags.length,
       target: "queue",
     });
+    if (!snaps.length) {setFeedback({ok:false,msg:"Could not save snapshot. Check device storage."});return;}
     setSnapshots(snaps);
 
     if (!isYtSource) {
@@ -279,7 +281,7 @@ export default function YouTubeVideoDetailPage() {
       return;
     }
 
-    setFeedback({ ok: true, msg: "Saved draft & SEO snapshot!" });
+    setFeedback({ ok:true, msg:"Snapshot saved on this device. YouTube is unchanged." });
   };
 
   const handleSaveToYouTube = async () => {
@@ -312,11 +314,12 @@ export default function YouTubeVideoDetailPage() {
           title,
           score: seoScore.totalScore,
           grade: seoScore.grade,
+          description, tags:[...tags], privacyStatus,
           tagCount: tags.length,
           target: "youtube",
         });
         setSnapshots(snaps);
-        setFeedback({ ok: true, msg: data.message || "Updated directly on YouTube!" });
+        setFeedback({ok:true,msg:snaps.length ? data.message || "Updated on YouTube." : "YouTube updated, but the local snapshot could not be saved."});
       } else {
         setFeedback({ ok: false, msg: data?.error || "YouTube update failed." });
       }
@@ -585,7 +588,7 @@ export default function YouTubeVideoDetailPage() {
                 SEO Edit History
               </div>
               <div className="space-y-2">
-                {snapshots.slice(0, 6).map((s) => (
+          {snapshots.map((s) => (
                   <div
                     key={s.id}
                     className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-elevated)] px-3.5 py-2 text-xs"
@@ -599,6 +602,13 @@ export default function YouTubeVideoDetailPage() {
                         {s.target === "youtube" ? "Live YouTube" : "Snapshot"}
                       </span>
                     </div>
+              {s.tags && s.description !== undefined ? <button type="button" className={secondaryBtnClass}
+                onClick={()=>{
+                  if (!window.confirm("Restore these fields to the editor? Unsaved edits will be replaced. YouTube will not change.")) return;
+                  setTitle(s.title);setDescription(s.description ?? "");setTags(s.tags ?? []);
+                  if(s.privacyStatus) setPrivacyStatus(s.privacyStatus);
+                  setFeedback({ok:true,msg:"Restored to editor. Review before saving."});
+                }}>Restore to editor</button> : <span>Legacy summary only</span>}
                     <Badge variant={s.score >= 80 ? "green" : s.score >= 60 ? "amber" : "red"}>
                       {s.score}/100 ({s.grade})
                     </Badge>
