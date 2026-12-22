@@ -43,6 +43,13 @@ try {
   await page.getByRole("button",{ name:"Schedule on Date",exact:true }).click();
   await page.getByRole("dialog").waitFor({state:"hidden"});
   await visible(page.getByRole("link").filter({hasText:title}).first());
+  for (const name of ["Previous month","Next month"]) {
+    const control = page.getByRole("button",{name,exact:true});
+    assert.ok((await control.boundingBox()).width >= 44);
+    assert.ok((await control.locator("svg").boundingBox()).width >= 16);
+    await control.click();
+  }
+  await visible(page.getByRole("link").filter({hasText:title}).first());
   await page.screenshot({path:artifacts+"/mobile-calendar.png",fullPage:true});
   await go("/production");
   await heading("Production Workspace");

@@ -306,20 +306,20 @@ export default function DashboardPage() {
             <button type="button" onClick={() => { setCursorDate(new Date(todayDate)); }} className={secondaryBtnClass + " col-span-3 sm:order-first"}>Today</button>
             <button
               onClick={() => shiftMonth(-1)}
-              className={secondaryBtnClass + " min-w-11 px-3"}
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-[var(--border-card)] bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
               aria-label="Previous month"
             >
-              <ChevronLeft className="h-4 w-4" />
+              <ChevronLeft className="size-5 shrink-0" />
             </button>
             <div aria-live="polite" aria-atomic="true" className="font-heading flex-1 min-w-[100px] text-center text-sm font-bold text-[var(--text-primary)]">
               {cursorDate.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
             </div>
             <button
               onClick={() => shiftMonth(1)}
-              className={secondaryBtnClass + " min-w-11 px-3"}
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-[var(--border-card)] bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
               aria-label="Next month"
             >
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight className="size-5 shrink-0" />
             </button>
           </div>
         </div>
