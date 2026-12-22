@@ -28,7 +28,7 @@ import {
   primaryBtnClass,
   secondaryBtnClass,
 } from "@/components/ui/StudioUI";
-import { PillNav } from "@/components/reactbits";
+
 
 function formatYMD(d: Date) {
   const y = d.getFullYear();
@@ -215,9 +215,9 @@ export default function DashboardPage() {
     <div className="space-y-3.5">
       <PageHeader
         title="Production Calendar"
-        subtitle="Plan upcoming videos, open story details or schedule a new production."
+        subtitle="Select a date to schedule a video or view its stories."
         actions={
-          <>
+          <div className="calendar-actions flex w-full gap-2">
             <Link href="/stories" className={primaryBtnClass}>
               <Plus className="h-4 w-4" />
               New Story
@@ -226,15 +226,15 @@ export default function DashboardPage() {
               <CheckCircle2 className="h-4 w-4 text-[#16A34A]" />
               Completed Videos ({completedCount})
             </Link>
-          </>
+          </div>
         }
       />
 
       {quickSaveError && <div role="alert" className="rounded-xl border border-red-500/40 p-3 text-sm text-[var(--text-primary)]">{quickSaveError}</div>}
       {[{label:"Overdue",list:overdue},{label:"Due today",list:due}].map(({label,list})=>list.length>0 &&
-        <details open={label==="Due today"} key={label} className="rounded-xl border border-[var(--border-card)] p-3">
-          <summary className="cursor-pointer font-semibold text-sm">{label} ({list.length}) · {list[0].title}</summary>
-          {list.map(s=><Link key={s.id} className="block py-3 text-sm underline" href={"/stories/"+encodeURIComponent(s.id)}>{s.title} · {s.uploadDate}</Link>)}
+        <details open={label==="Due today"} key={label} className={`rounded-xl border px-4 ${label==="Overdue" ? "border-rose-500/30 bg-rose-500/5" : "border-blue-500/25 bg-blue-500/5"}`}>
+          <summary className="cursor-pointer py-3 text-sm font-semibold">{label} ({list.length})</summary>
+          {list.map(s=><Link key={s.id} className="flex items-center justify-between gap-3 border-t border-current/10 py-3 text-sm hover:underline" href={"/stories/"+encodeURIComponent(s.id)}><span className="truncate font-medium">{s.title}</span><span className="shrink-0 text-xs text-[var(--text-muted)]">{s.uploadDate}</span></Link>)}
         </details>
       )}
       {(nextShort || nextLong) && (
@@ -279,27 +279,9 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Unified Command Bar: Filter + Admin View + Weekly Quota + Month Nav */}
-      <Card className="p-3.5 space-y-2.5">
-        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <PillNav
-              activeKey={formatFilter}
-              onSelect={(k) => setFormatFilter(k as typeof formatFilter)}
-              items={[
-                { key: "ALL", label: "All Videos" },
-                { key: "Short", label: "Short Video" },
-                { key: "Long-form", label: "Long Video" },
-              ]}
-            />
-            <span className="rounded-full border border-[var(--border-card)] bg-[var(--bg-elevated)] px-3 py-1.5 font-mono text-xs text-[var(--text-muted)]">
-              This Week: <strong className="text-[var(--text-primary)]">{thisWeekStats.shorts}{isAdmin && (adminViewFilter === "ALL" || adminViewFilter === "Yuvraj") ? "" : "/3"}</strong> Shorts ·{" "}
-              <strong className="text-[var(--text-primary)]">{thisWeekStats.longs}{isAdmin && (adminViewFilter === "ALL" || adminViewFilter === "Yuvraj") ? "" : "/1"}</strong> Long
-            </span>
-          </div>
-
-          <div className="grid grid-cols-[44px_1fr_44px] items-center gap-2 sm:flex sm:justify-between">
-            <button type="button" onClick={() => { setCursorDate(new Date(todayDate)); }} className={secondaryBtnClass + " col-span-3 sm:order-first"}>Today</button>
+      <Card className="space-y-4 p-2.5 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex w-full items-center justify-between gap-1 sm:w-auto sm:gap-3">
             <button
               onClick={() => shiftMonth(-1)}
               className="inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-[var(--border-card)] bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
@@ -307,7 +289,7 @@ export default function DashboardPage() {
             >
               <ChevronLeft className="size-5 shrink-0" />
             </button>
-            <div aria-live="polite" aria-atomic="true" className="font-heading flex-1 min-w-[100px] text-center text-sm font-bold text-[var(--text-primary)]">
+            <div aria-live="polite" aria-atomic="true" className="font-heading flex-1 min-w-0 text-center text-base sm:text-lg font-bold text-[var(--text-primary)]">
               {cursorDate.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
             </div>
             <button
@@ -317,30 +299,27 @@ export default function DashboardPage() {
             >
               <ChevronRight className="size-5 shrink-0" />
             </button>
+            <button type="button" onClick={()=>setCursorDate(new Date(todayDate))} className={secondaryBtnClass+" calendar-today"}>Today</button>
+          </div>
+          <div role="group" aria-label="Filter videos" className="grid w-full grid-cols-3 gap-1 rounded-xl bg-[var(--bg-page)] p-1 sm:w-auto">
+            {(["ALL","Short","Long-form"] as const).map((format,i)=>
+              <button key={format} type="button" aria-pressed={formatFilter===format} onClick={()=>setFormatFilter(format)}
+                className="min-h-11 rounded-lg px-1 text-[13px] font-semibold text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] aria-pressed:bg-[var(--bg-card)] aria-pressed:text-blue-700 aria-pressed:shadow-sm sm:px-4 dark:aria-pressed:text-blue-300">
+                {["All videos","Shorts","Long-form"][i]}
+              </button>)}
           </div>
         </div>
-
-        {/* Color Legend */}
-        <div className="flex flex-wrap items-center gap-4 border-t border-[var(--border-card)] pt-2.5 text-[11px] font-medium text-[var(--text-muted)]">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#2563EB]" /> Today
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className={`h-2.5 w-2.5 rounded-full ${FORMAT_COLOR_THEMES["Long-form"].dotClass}`} /> Long-form
-          </span>
-          <span className="hidden sm:inline-flex items-center gap-1.5">
-            <span className={`h-2.5 w-2.5 rounded-full ${FORMAT_COLOR_THEMES.Short.dotClass}`} /> Short
-          </span>
-          <span className="hidden sm:inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#DC2626]" /> Past completed
-          </span>
-          <span className="hidden sm:inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-slate-400 dark:bg-slate-600" /> Completed
-          </span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-[var(--border-card)] px-1 py-3 text-xs text-[var(--text-muted)]">
+          <strong className="text-[var(--text-primary)]">This week</strong>
+          {([{label:"Shorts",count:thisWeekStats.shorts,goal:3,color:"bg-orange-600"},{label:"Long",count:thisWeekStats.longs,goal:1,color:"bg-violet-600"}]).map(({label,count,goal,color})=>{
+            const targets = !(isAdmin && (adminViewFilter==="ALL" || adminViewFilter==="Yuvraj"));
+            return <span key={label} className="flex items-center gap-1.5">
+              <span aria-hidden="true" className={`size-2 rounded-full ${color}`}/>{label}
+              <strong className="text-[var(--text-primary)]">{count}{targets && "/"+goal}</strong>
+              {targets && <span aria-hidden="true" className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-[var(--border-card)] sm:block"><span className={`block h-full ${color}`} style={{width:Math.min(100,count/goal*100)+"%"}}/></span>}
+            </span>;
+          })}
         </div>
-      </Card>
-
-      <Card className="p-2 sm:p-5">
         <div className="grid grid-cols-7 gap-1 sm:gap-2">
           {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
             <div
@@ -403,7 +382,7 @@ export default function DashboardPage() {
                 <button type="button" onClick={() => openDateModal(cell.dateStr)} aria-current={isToday ? "date" : undefined} aria-label={`Schedule story on ${cell.dateStr}`} className="after:absolute after:inset-0 cursor-pointer flex min-h-8 w-full items-center justify-between gap-0.5 text-left">
                   <div className="flex items-center gap-1">
                     <span
-                      className={`font-mono text-xs sm:text-xs font-bold ${
+                      className={`text-[13px] sm:text-sm font-semibold ${
                         isToday
                           ? "rounded-full bg-[#2563EB] px-1.5 sm:px-2 py-0.5 text-white"
                           : isFilledDark
@@ -417,7 +396,7 @@ export default function DashboardPage() {
                     </span>
                     {dateTypeLabel && (
                       <span
-                        className={`hidden sm:inline rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                        className={`hidden xl:inline rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
                           isFilledDark
                             ? "bg-white/20 text-white"
                             : "bg-slate-300/70 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
@@ -429,7 +408,7 @@ export default function DashboardPage() {
                   </div>
                   {isToday && (
                     <span
-                      className={`hidden sm:inline text-[10px] font-bold uppercase tracking-wider ${
+                      className={`hidden 2xl:inline text-[10px] font-bold uppercase tracking-wider ${
                         isFilledDark ? "text-white" : "text-[#2563EB] dark:text-[#93C5FD]"
                       }`}
                     >
@@ -454,12 +433,12 @@ export default function DashboardPage() {
                         className={`relative z-10 flex min-h-9 sm:min-h-11 w-full items-center text-left rounded-lg sm:rounded-xl px-1 sm:px-2.5 py-0.5 sm:py-1.5 text-[11px] sm:text-xs font-semibold transition ${pillClass}`}
                       >
                         <div className="flex items-center gap-1 truncate">
-                          {st.format === "Long-form" ? (
-                            <Film className="hidden sm:inline h-3 w-3 shrink-0" />
-                          ) : (
-                            <Smartphone className="hidden sm:inline h-3 w-3 shrink-0" />
-                          )}
-                          <span className={`truncate ${done ? "line-through" : ""}`} title={`${st.title} — ${done ? "Completed" : isPast ? "Overdue" : "Scheduled"}`}>
+                      {st.format === "Long-form" ? (
+                        <Film aria-hidden="true" className="size-4 shrink-0" />
+                      ) : (
+                        <Smartphone aria-hidden="true" className="size-4 shrink-0" />
+                      )}
+                          <span className={`sr-only sm:not-sr-only sm:truncate ${done ? "line-through" : ""}`} title={`${st.title} — ${done ? "Completed" : isPast ? "Overdue" : "Scheduled"}`}>
                             {st.title}
                           </span>
                         </div>
@@ -470,6 +449,23 @@ export default function DashboardPage() {
               </div>
             );
           })}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-[var(--border-card)] pt-2.5 text-[11px] font-medium text-[var(--text-muted)]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#2563EB]" /> Today
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className={`h-2.5 w-2.5 rounded-full ${FORMAT_COLOR_THEMES["Long-form"].dotClass}`} /> Long-form
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className={`h-2.5 w-2.5 rounded-full ${FORMAT_COLOR_THEMES.Short.dotClass}`} /> Short
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#DC2626]" /> Past completed
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-slate-400 dark:bg-slate-600" /> Completed
+          </span>
         </div>
       </Card>
 
