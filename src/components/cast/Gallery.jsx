@@ -144,7 +144,7 @@ function Grid({pick,selected=[],story=false}){
         <Picture asset={cover(v)} name={name} onPick={story?choose:undefined}/>
         {chosen&&<Check className="pointer-events-none absolute right-3 top-1 rounded-full bg-blue-600 p-1 text-white"/>}
         <button type="button" onClick={choose} className="w-full px-1 pb-1 text-left"><strong className="block break-words">{name}</strong>
-        {!story&&<span className={muted}>{v.assets.length} images · {n} {n===1?"story":"stories"}</span>}</button>
+        {!story&&<span className={muted}>{v.assets.length} {v.assets.length===1?"image":"images"} · {n} {n===1?"story":"stories"}</span>}</button>
       </div>;
     })}</div>
     {editing&&<Edit item={editing.item} close={()=>setEditing(null)} saved={story?pick:undefined}/>}

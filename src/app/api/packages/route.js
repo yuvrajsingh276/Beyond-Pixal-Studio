@@ -48,6 +48,10 @@ async function route(req){
   let cleanup=[];
   try{
     if(req.method==="GET"){
+      if(params.get("storage")==="meter"){
+        const files=await pages(()=>table("assets").select("size").order("owner").order("sha256"));
+        return reply({used:files.reduce((n,a)=>n+a.size,0),quota});
+      }
       if(params.has("gallery")||management){
         const [designs,stories,files]=await Promise.all([designsFor(),pages(()=>db.from("story_blueprints").select("id,title,cast:payload->cast").eq("created_by",owner).order("id")),management?filesFor():[]]);
         return reply({designs,stories,files,quota,owner});

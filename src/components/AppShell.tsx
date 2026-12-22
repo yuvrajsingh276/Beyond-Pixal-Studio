@@ -1,4 +1,5 @@
 "use client";
+import StorageNotice from "@/components/cast/StorageNotice";
 import {NewStory} from "@/components/cast/NewStory";
 
 import React, { useEffect, useRef, useState } from "react";
@@ -378,6 +379,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {storySyncStatus==="error" && <button type="button" onClick={retryStorySync} className="gk-btn-secondary">Retry sync</button>}
             {storySyncStatus === "error" && !supabaseConnected && <Link className="underline" href="/settings">Check connection settings</Link>}
           </div>}
+          {isAdmin && pathname!=="/storage" && <StorageNotice/>}
           {children}
         </main>
 

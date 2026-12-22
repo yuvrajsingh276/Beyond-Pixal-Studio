@@ -129,3 +129,9 @@ export async function save(owner,local,preview,input,choices,blobs,reset,progres
   progress("Verifying files and saving…");
   await api(owner,{...body,batch,action:"commit"});
 }
+export async function meter(){
+  const data=await api("Advit",null,{storage:"meter"});
+  if(!data.local)return data;
+  const channels=await Promise.all(["Shuvashish","Advit"].map(owner=>get("files:"+owner)));
+  return {used:channels.flat().reduce((n,a)=>n+(a?.size||0),0),quota:defaultQuota};
+}

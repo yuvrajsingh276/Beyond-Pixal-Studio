@@ -73,13 +73,13 @@ export function prepare(input,rows,choices={},available=[],owner="Advit",designs
     if(choice.lock&&(!v||choice.action==="separate")){c.locked=true;c.approved=true;c.production_status="Approved"}
   }
   const seen=new Set(),paths=new Set();
-  const ids=new Set([...doc.characters.map(c=>c.character_id),...doc.scenes.flatMap(s=>[s.scene_id,...s.shots.map(q=>q.shot_id)]),...doc.environments.map(e=>e.environment_id||e.id),...doc.props.map(p=>p.prop_id||p.id)]);
+  const ids=new Set(doc.characters.map(c=>c.character_id));
   let bytes=0;
   for(const a of doc.assets){
     clean(a.path);const type=types[ext(a.path)];
     check(typeof type==="string"&&!["story.md","story.json","manifest.json"].includes(a.path.toLowerCase()),"Unsupported or reserved asset "+a.path);
     check(!paths.has(a.path.toLowerCase()),"Resolve duplicate path "+a.path);paths.add(a.path.toLowerCase());
-    if(a.target&&!ids.has(a.target))issues.push("Map "+a.path+" to an existing ID");
+    if((!a.target||!ids.has(a.target))&&a.sha256)issues.push("Choose a character for "+a.path);
     if(!a.sha256||(!hashes.has(a.sha256)&&!available.includes(a.sha256)))missing.push(a.path);
     else{
       check(/^[0-9a-f]{64}$/.test(a.sha256)&&Number.isInteger(a.size)&&a.size>0&&a.size<=maxFile,"Invalid asset metadata");
@@ -88,12 +88,13 @@ export function prepare(input,rows,choices={},available=[],owner="Advit",designs
       seen.add(a.sha256);
     }
   }
-  check(bytes<=maxTotal&&doc.assets.length<=250,"Asset budget exceeded");
+  check(standalone||bytes<=maxTotal&&doc.assets.length<=250,"Asset budget exceeded");
   if(doc.deferReferences===true&&missing.length){
-    doc.pending_references=missing;
+    doc.pending_references=doc.assets.filter(a=>missing.includes(a.path)).map(a=>({path:a.path,target:a.target}));
     doc.assets=doc.assets.filter(a=>!missing.includes(a.path));
     warnings.push("Add later: "+missing.join(", "));
   }
+  if(!missing.length&&doc.pending_references)delete doc.pending_references;
   const tasks=tasksFor(doc,owner);
   check(new TextEncoder().encode(JSON.stringify(doc)).length<900000,"Structured story exceeds 900 KB");
   const differences=prior?[...new Set([...Object.keys(prior.doc),...Object.keys(doc)])].filter(k=>stable(prior.doc[k])!==stable(doc[k])):[];

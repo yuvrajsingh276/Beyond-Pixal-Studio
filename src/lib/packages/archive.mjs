@@ -97,7 +97,7 @@ export function assign(doc){
   for(const [key,val] of Object.entries(doc))if(key!=="assets"&&key!=="manifest")scan(val);
   for(const row of list.values()){
     const file=row.path.split("/").pop().split(".")[0];
-    if(!row.target)for(const id of charIds)if(file.toLowerCase().startsWith(id.toLowerCase()+"_"))row.target=id;
+    if(!row.target)for(const id of charIds)if(file.toLowerCase()===id.toLowerCase()||file.toLowerCase().startsWith(id.toLowerCase()+"_"))row.target=id;
     if(!row.target)for(const s of doc.scenes)for(const q of s.shots||[])if([q.shot_id,s.scene_id+"_"+q.shot_id].includes(file))row.target=q.shot_id;
   }
   return [...list.values()];

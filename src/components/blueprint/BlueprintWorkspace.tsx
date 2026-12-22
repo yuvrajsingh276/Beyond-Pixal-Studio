@@ -506,6 +506,19 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
     return list.length > 0 ? list : [{ ...EMPTY_BLUEPRINT_TEMPLATE, createdBy: channelOwner }];
   }, [blueprints, channelOwner]);
 
+  const createStory=React.useCallback(()=>{
+    if(!canEdit)return;
+    const code="BP-"+String(blueprints.length+1).padStart(3,"0");
+    const created=newDraft(code,channelOwner);
+    setBlueprints(prev=>[created,...prev]);
+    setSelectedBpId(created.id);
+    setScheduledToast(null);
+    setSection("Concept");
+  },[canEdit,blueprints.length,channelOwner]);
+  useEffect(()=>{
+    window.addEventListener("studio-create-story",createStory);
+    return ()=>window.removeEventListener("studio-create-story",createStory);
+  },[createStory]);
   const activeBp = visibleBlueprints.find((b) => b.id === selectedBpId) ?? visibleBlueprints[0];
   const activeBpFormat = activeBp.format;
 
@@ -783,14 +796,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
               </button>
             )}
             {canEdit && (
-              <NewStory className={secondaryBtnClass} manual={() => {
-                  const code = `BP-${String(blueprints.length + 1).padStart(3, "0")}`;
-                  const defaultOwner = channelOwner;
-                  const created = newDraft(code, defaultOwner);
-                  setBlueprints((prev) => [created, ...prev]);
-                  setSelectedBpId(created.id);
-                  setSection("Concept");
-                }}/>
+              <NewStory className={secondaryBtnClass} manual={createStory}/>
             )}
             {canEdit && (
               <button

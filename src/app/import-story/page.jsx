@@ -76,7 +76,10 @@ function Workspace({owner}){
   },"Opening…")}
   async function begin(sourceData){
     const data=await optimize(sourceData);
+    const untitled=!data.doc.title?.trim();
+    if(untitled)data.doc.title="Untitled story";
     const {doc}=normalize(data.doc);
+    for(const file of doc.pending_references||[])if(file.path&&!doc.assets.some(a=>a.path===file.path))doc.assets.push(file);
     doc.assets=assign(doc);
     if(isOT(doc)&&doc.enable_video_ai===true)doc.enable_video_ai=false;
     const matched={};
@@ -88,11 +91,15 @@ function Workspace({owner}){
         rename(doc,c.character_id,key);
       }
     }
+    if(doc.characters.length===1)for(const a of doc.assets)if(!a.target)a.target=doc.characters[0].character_id;
     const review=prepare(doc,rows,matched,[...data.blobs.keys()],owner,designs);
     const gaps=[];
+    if(untitled)gaps.push("Story title");
     if(!doc.synopsis&&!doc.overview)gaps.push("Story overview");
     if(!doc.scenes.length)gaps.push("Scenes");
     if(!doc.characters.length)gaps.push("Characters");
+    if(!doc.script&&!doc.scenes.some(s=>s.narration||s.dialogue)&&doc.language!=="No Dialogue")gaps.push("Script");
+    if(!doc.youtube?.title&&!doc.youtube?.description)gaps.push("YouTube metadata");
     for(const c of doc.characters)if(!doc.assets.some(a=>a.target===c.character_id)&&!channel.get(c.character_id)?.[0].assets.length)gaps.push(c.name+" reference");
     gaps.push(...review.missing);
     setMissing(gaps);setApproved(false);setDecision("");setSchedule(!!doc.upload_date);
@@ -131,11 +138,14 @@ function Workspace({owner}){
   }
   function confirm(){run(async()=>{
     setRetry(true);
-    await save(owner,db.local,preview,raw,choices,blobs,work.reset,setBusy);
+    const incoming=structuredClone(raw);
+    if(preview.prior?.doc.upload_date&&!schedule)incoming.saveAsDraft=true;
+    if(incoming.deferReferences)for(const a of incoming.assets)if(preview.missing.includes(a.path))delete a.sha256;
+    await save(owner,db.local,preview,incoming,choices,blobs,work.reset,setBusy);
     setSource("");setWork(null);await draft(owner,null).catch(()=>{});
     window.history.replaceState(null,"","?report="+encodeURIComponent(doc.project_id+"/"+preview.revision));window.location.reload();
   },"Saving…")}
-  const targets=raw?[...raw.characters.map(c=>c.character_id),...raw.environments.map(e=>e.environment_id||e.id),...raw.props.map(p=>p.prop_id||p.id),...raw.scenes.flatMap(s=>[s.scene_id,...s.shots.map(q=>q.shot_id)])].filter(Boolean):[];
+  const targets=raw?.characters||[];
   const thumb=doc?.assets.find(a=>a.category==="Thumbnail")||doc?.assets.find(a=>a.type?.startsWith("image/"));
 
   const newNames=doc?.characters.filter(c=>!channel.has(c.character_id)).map(c=>c.name)||[];
@@ -159,7 +169,7 @@ function Workspace({owner}){
     {busy&&<div role="status" className="sticky top-20 z-20 rounded-xl bg-blue-700 p-3 text-white">{busy}<progress className="block w-full"/></div>}
     {db&&<fieldset disabled={!!busy} className="min-w-0 space-y-4">
       {!work&&<>
-        {resume&&<button className={btn} onClick={()=>{setWork(resume.work);setSource(resume.source);setResume(null)}}>Resume saved draft</button>}
+        {resume&&<button className={btn} onClick={()=>{setWork(resume.work);setSchedule(!!resume.work?.doc?.upload_date);setSource(resume.source);setResume(null)}}>Resume saved draft</button>}
         <Card className="p-4 sm:p-5 space-y-4">
           <label className="relative flex min-h-44 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-blue-500/40 bg-blue-500/5 p-4 text-center focus-within:ring-2 focus-within:ring-blue-500" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();openFiles([...e.dataTransfer.files],source)}}>
             <UploadCloud size={30} className="text-blue-500"/><strong>{format==="zip"?"Choose a ZIP package":format==="md"?"Choose Markdown and images":"Choose files or drop a package"}</strong>
@@ -223,7 +233,7 @@ function Workspace({owner}){
             <strong>{a.path}</strong>
             <div className="grid gap-2 sm:grid-cols-2">
               <select className={input} aria-label={"Target "+a.path} value={a.target||""} onChange={e=>updateAsset(i,{target:e.target.value,character_id:undefined,shot_id:undefined,scene_id:undefined,environment_id:undefined})}>
-                <option value="">Episode</option>{targets.map(k=><option key={k}>{k}</option>)}</select>
+                <option value="">Choose character</option>{targets.map(c=><option key={c.character_id} value={c.character_id}>{c.name}</option>)}</select>
             </div>
             <label className="block text-sm">{preview.missing?.includes(a.path)?"Missing · Attach file":"Replace file"}<input className="block w-full py-2" type="file" accept={accept} onChange={e=>{if(e.target.files.length)add([...e.target.files],i);e.target.value=""}}/></label>
           </div>)}
@@ -256,6 +266,7 @@ function Workspace({owner}){
           <button className={btn} onClick={()=>run(async()=>begin({doc,blobs:new Map()}))}>Edit or replace assets</button>
         </div>
         <label className="block font-semibold">Import updated version<input type="file" className="block w-full py-2 text-sm" multiple onChange={e=>{if(e.target.files.length)openFiles([...e.target.files]);e.target.value=""}}/></label>
+        {doc.pending_references?.length>0&&<p role="status">{doc.pending_references.length} pending images · Use Edit or replace assets to finish attaching them.</p>}
         <Panel title="View import report"><p>{doc.project_id} · revision {record.revision} · {doc.mode}</p>
           <p>All {doc.assets.length} files linked. {doc.assets.length-new Set(doc.assets.map(a=>a.sha256)).size} repeated in this episode.</p>
           <Json value={doc.characters.map(c=>({id:c.character_id,version:c.version,locked:c.locked}))}/>

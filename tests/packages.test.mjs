@@ -13,7 +13,7 @@ test("OT scene, shot, character and frame assignments",()=>{
  assert.equal(first.frames,1080);assert.equal(first.shots,10);
  assert.equal(first.doc.scenes.length,3);assert.equal(first.doc.scenes[2].shots[3].end_frame,1080);
  assert.deepEqual(first.issues,[]);
- assert.deepEqual(doc.assets.map(a=>a.target),["NIB-7","MOTE-2","NIB-7","MOTE-2","SC01_SH01"]);
+ assert.deepEqual(doc.assets.map(a=>a.target),["NIB-7","MOTE-2","NIB-7","MOTE-2","NIB-7"]);
  assert.equal(first.tasks.length,12);assert.ok(first.tasks.every(t=>!t.completed));
 });
 test("structured Markdown and JSON preserve unknown content and missing assets",async()=>{
@@ -53,4 +53,40 @@ test("timeline validation and invalid file rejection",()=>{
  assert.throws(()=>signature("bad.png",strToU8("hello")),/signature|Invalid/);
  assert.throws(()=>unpack(zipSync({"../story.md":strToU8("test")})),/path/);
  assert.throws(()=>unpack(zipSync({"large.txt":new Uint8Array(300000)})),/compression/);
+});
+
+import {groupDesigns,resolveDesign,stats,threshold,usage,cover,asStory} from "../src/lib/packages/gallery.mjs";
+test("usage protects stories and scenes and honors the chosen cover",()=>{
+ const designs=[{design:{character_id:"A",version:1,name:"A",cover:"two"},refs:[{sha256:"one"},{sha256:"two"}]}];
+ const stories=[{cast:[{id:"A",version:1}]},{parts:[{scenes:[{characterIds:["A"]}]}]}];
+ assert.equal(usage(stories,"A").length,2);
+ assert.equal(cover(groupDesigns(designs).get("A")[0]).sha256,"two");
+ const result=stats([{designs,stories,files:[{sha256:"one",size:80},{sha256:"three",size:10}]}],100);
+ assert.equal(result.alert,90);
+ assert.equal(result.images.filter(a=>!a.used).length,1);
+ assert.deepEqual([79,80,89,90,99,100,101].map(threshold),[0,80,80,90,90,100,100]);
+});
+test("changes apply to previous stories only when requested",()=>{
+ const versions=[4,3,2,1].map(version=>({character:{version,applyAll:version===3}}));
+ assert.equal(resolveDesign(versions,1).character.version,3);
+ assert.equal(resolveDesign(versions,4).character.version,4);
+ versions[1].character.applyAll=false;
+ assert.equal(resolveDesign(versions,1).character.version,1);
+});
+test("image-only imports reject retired formats and support pending references",async()=>{
+ const input={...template,assets:[{path:"hero.png",target:"A"}],characters:[{character_id:"A",name:"Hero"}]};
+ const deferred=prepare({...input,deferReferences:true},[]);
+ assert.equal(deferred.issues.length,0);
+ assert.deepEqual(deferred.doc.pending_references,[{path:"hero.png",target:"A"}]);
+ assert.equal(deferred.doc.assets.length,0);
+ for(const ext of ["pdf","mp3","wav","blend","glb","svg"])await assert.rejects(readFiles([new File(["bad"],"file."+ext)],markdown(template)),/Only JPG/);
+});
+test("new channel library characters can be reused across projects without an episode",()=>{
+ const c={character_id:"BOT",name:"Robot"};
+ const only=prepare(asStory(c,[]),[],{},[],"Advit",[],true);
+ const roster=[{design:only.doc.characters[0],refs:[]}];
+ const next=prepare({...template,characters:[c]},[],{},[],"Advit",roster);
+ assert.equal(next.matches.length,1);
+ const other=prepare({...template,characters:[c]},[],{},[],"Shuvashish",[]);
+ assert.equal(other.matches.length,0);
 });

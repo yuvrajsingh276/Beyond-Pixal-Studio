@@ -23,6 +23,7 @@ export function usage(blueprints,id){
 export function asStory(character,assets){
   return {schema_version:"1.0",project_id:"CastLibrary",story_id:character.character_id,title:character.name,characters:[character],assets,scenes:[],duration_seconds:0};
 }
+export const threshold=pct=>pct>=100?100:pct>=90?90:pct>=80?80:0;
 export function stats(channels,quota=defaultQuota){
   const images=[],counts=[];
   for(const {owner,designs,stories,files} of channels){
@@ -40,5 +41,5 @@ export function stats(channels,quota=defaultQuota){
     for(const a of files)images.push({...a,owner,name:names.get(a.sha256)||"Other reference",used:active.has(a.sha256)});
   }
   const used=counts.reduce((n,c)=>n+c.bytes,0),pct=100*used/quota;
-  return {counts,images:images.sort((a,b)=>b.size-a.size),used,quota,pct,alert:pct>=100?100:pct>=90?90:pct>=80?80:0};
+  return {counts,images:images.sort((a,b)=>b.size-a.size),used,quota,pct,alert:threshold(pct)};
 }
