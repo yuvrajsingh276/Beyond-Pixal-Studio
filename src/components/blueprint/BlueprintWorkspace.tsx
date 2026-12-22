@@ -101,6 +101,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
 
   const [blueprints, setBlueprints] = useState<BlueprintStory[]>([EMPTY_BLUEPRINT_TEMPLATE]);
   const [bpHydrated, setBpHydrated] = useState(false);
+  const confirmedIds = React.useRef(new Set<string>());
   const [blueprintsCloudHydrated, setBlueprintsCloudHydrated] = useState(false);
   const [blueprintSaveStatus, setBlueprintSaveStatus] = useState<"loading" | "local" | "saving" | "saved" | "error">("local");
   const [blueprintRetry, setBlueprintRetry] = useState(0);
@@ -396,26 +397,16 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
       try {
         const parsed = readBlueprints();
         const matched = chooseDraft(parsed, channelOwner, window.location.search);
-        const defaultOwner = channelOwner;
-        if (parsed.length) {
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            if (matched) {
-              setBlueprints(parsed);
-              setSelectedBpId(matched.id);
-            } else {
-              const nonEmpty = parsed.filter(hasBlueprintContent);
-              const nextCode = `BP-${String(nonEmpty.length + 1).padStart(3, "0")}`;
-              const fresh = createEmptyBlueprint(nextCode, "Short", defaultOwner);
-              setBlueprints([fresh, ...nonEmpty]);
-              setSelectedBpId(fresh.id);
-            }
-            return;
-          }
+        if (matched) {
+          setBlueprints(parsed);
+          setSelectedBpId(matched.id);
+        } else {
+          const content = parsed.filter(hasBlueprintContent);
+          const code = `BP-${String(content.length + 1).padStart(3, "0")}`;
+          const fresh = createEmptyBlueprint(code, "Short", channelOwner);
+          setBlueprints([fresh, ...content]);
+          setSelectedBpId(fresh.id);
         }
-        const fresh = createEmptyBlueprint("BP-001", "Short", defaultOwner);
-        setBlueprints([fresh]);
-        setSelectedBpId(fresh.id);
-        writeBlueprints([fresh]);
       } catch {
         // ignore storage errors
       } finally {
@@ -436,6 +427,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
       .then((data: { configured?: boolean; blueprints?: BlueprintStory[] | null } | null) => {
         if (cancelled) return;
         if (!data?.configured || !Array.isArray(data.blueprints)) { setBlueprintSaveStatus("error"); return; }
+        confirmedIds.current = new Set(data.blueprints.map(b => b.id));
         const local = readBlueprints();
         const available = reconcile(data.blueprints, local, true);
         const defaultOwner = channelOwner;
@@ -474,20 +466,21 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
     const syncable = blueprints.filter(b => pending(b) && (isAdmin || b.createdBy === currentUser));
     if (syncable.length === 0) {
       queueMicrotask(() => { if (!cancelled) setBlueprintSaveStatus(!localSaved ? "error" :
-        blueprints.some(b => b.createdBy === channelOwner && hasBlueprintContent(b)) ? "saved" : "local"); });
+        confirmedIds.current.has(selectedBpId) ? "saved" : "local"); });
       return () => { cancelled = true; };
     }
     queueMicrotask(() => { if (!cancelled) setBlueprintSaveStatus("saving"); });
     const timer = setTimeout(() => {
       saveRows("blueprints", syncable, () => cancelled).then(() => {
         if (!cancelled) {
+          syncable.forEach(b => confirmedIds.current.add(b.id));
           setBlueprints(prev => acknowledge(prev, syncable));
-          setBlueprintSaveStatus("saved");
+          setBlueprintSaveStatus(confirmedIds.current.has(selectedBpId) ? "saved" : "local");
         }
       }).catch(() => { if (!cancelled) setBlueprintSaveStatus("error"); });
     }, 600);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [blueprints, bpHydrated, supabaseConnected, blueprintsCloudHydrated, isAdmin, currentUser, blueprintRetry, channelOwner]);
+  }, [blueprints, bpHydrated, supabaseConnected, blueprintsCloudHydrated, isAdmin, currentUser, blueprintRetry, channelOwner, selectedBpId]);
 
   const visibleBlueprints = useMemo(() => {
     const list = blueprints.filter(b => b.createdBy === channelOwner);

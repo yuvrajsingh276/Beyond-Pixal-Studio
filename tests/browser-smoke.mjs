@@ -146,6 +146,26 @@ try {
   await heading("YouTube Analysis — YouTube Channel 1");
   await channel.selectOption("ALL");
   await visible(page.getByText("Choose a channel from the workspace menu to see its videos."));
+  await channel.selectOption("Advit");
+  const draft = await page.evaluate(() => JSON.parse(localStorage.getItem("bps_blueprints_v2")).find(b => b.title === "Channel two draft"));
+  assert.ok(draft?._localRevision);
+  const stale = { ...draft, title: "Older cloud version" };
+  delete stale._localRevision;
+  const writes = [];
+  await page.route("**/api/supabase/status", route => route.fulfill({json:{ connected:true }}));
+  await page.route("**/api/studio/sync", route => {
+    if (route.request().method() === "POST") writes.push(route.request().postDataJSON());
+    return route.fulfill({json:{ ok:true, configured:true, stories:[], blueprints:[stale] }});
+  });
+  await go("/stories");
+  await visible(page.getByText("Story saved to cloud",{exact:true}));
+  assert.equal(await storyTitle.inputValue(),"Channel two draft");
+  const savedDraft = writes.flatMap(w=>w.blueprints || []).find(b=>b.id === draft.id);
+  assert.equal(savedDraft.title,"Channel two draft");
+  assert.equal(savedDraft.script.fullNarration,"First scene");
+  assert.equal("_localRevision" in savedDraft,false);
+  await page.unroute("**/api/studio/sync");
+  await page.unroute("**/api/supabase/status");
   await channel.selectOption("Shuvashish");
   await go("/settings");
   await visible(page.getByLabel("Current Password"));

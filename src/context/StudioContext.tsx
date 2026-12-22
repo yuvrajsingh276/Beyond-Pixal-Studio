@@ -92,7 +92,14 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
   const [supabaseConnected, setSupabaseConnected] = useState(false);
   const [storySyncStatus, setStorySyncStatus] = useState<StudioContextValue["storySyncStatus"]>("checking");
   const [syncRetry, setSyncRetry] = useState(0);
-  const retryStorySync = useCallback(() => setSyncRetry((n) => n + 1), []);
+  const [readRetry, setReadRetry] = useState(0);
+  const retryStorySync = useCallback(() => {
+    if (supabaseConnected) setSyncRetry(n => n + 1);
+    else {
+      setStorySyncStatus("checking");
+      setReadRetry(n => n + 1);
+    }
+  }, [supabaseConnected]);
 
   useEffect(() => {
     let cancelled = false;
@@ -179,7 +186,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [hydrated, user, isAdmin, currentUser]);
+  }, [hydrated, user, isAdmin, currentUser, readRetry]);
 
   // Sync stories to Supabase when connected
   useEffect(() => {
