@@ -81,14 +81,14 @@ export function StoryPreview({raw,setRaw,preview,local,ai,busy,children}:{
           <input type="file" aria-label="Add images" multiple accept={accept} className="absolute inset-0 w-full cursor-pointer opacity-0" disabled={blocked} onChange={e=>{void read(Array.from(e.target.files||[]),false);e.target.value=""}}/>
         </label>
       </div>
-      <p className="text-xs leading-5">Preview only. Download compressed images before closing. Only story text and details are saved.</p>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{pics.map(p=><div key={p.url} className="min-w-0">
+      <p className="text-xs leading-5">Images won’t be saved with the story. Download them before closing.</p>
+      <div className="grid max-h-[38dvh] grid-cols-2 gap-3 overflow-y-auto sm:grid-cols-4">{pics.map(p=><div key={p.url} className="min-w-0">
         <button className="relative block w-full" aria-label={"Zoom "+p.path} onClick={()=>setZoom(p)}>
           <StudioImage src={p.url} alt={p.path} className="aspect-square w-full rounded-xl bg-slate-500/10 object-contain"/>
           <ZoomIn className="absolute bottom-1 right-1 rounded-full bg-black/70 p-1 text-white" size={26}/>
         </button>
         <p className="truncate pt-1 text-xs">{p.path.split("/").pop()}</p>
-        <a className="flex min-h-11 items-center gap-1 text-xs font-semibold text-blue-700 dark:text-blue-300" href={p.url} download={p.path.split("/").pop()?.replace(/\.[^.]+$/,".webp")} aria-label={"Download "+p.path}><Download size={16}/>{Math.ceil(p.size/1024)} KB</a>
+        <a className="flex min-h-11 flex-wrap items-center gap-1 text-xs font-semibold text-blue-700 dark:text-blue-300" href={p.url} download={p.path.split("/").pop()?.replace(/\.[^.]+$/,".webp")} aria-label={"Download "+p.path}><Download size={16}/>Save · {Math.ceil(p.size/1024)} KB</a>
       </div>)}</div>
     </section>}
     {preview&&<fieldset disabled={blocked} className="min-w-0 space-y-3">
@@ -98,7 +98,7 @@ export function StoryPreview({raw,setRaw,preview,local,ai,busy,children}:{
     <Modal open={!!preview&&review&&gaps.length>0} title="Missing information" onClose={()=>setReview(false)}>
       <p className="mb-3 break-words">{gaps.join(", ")}</p>
       <p className="mb-4 text-sm">Review the preview or finish the story later in the editor.</p>
-      <button className={primaryBtnClass} onClick={()=>setReview(false)}>Review preview</button>
+      <button className={primaryBtnClass} onClick={()=>setReview(false)}>Review details</button>
     </Modal>
     <Modal open={!!zoom} title="Reference image" onClose={()=>setZoom(null)}>
       {zoom&&<div className="max-h-[70dvh] overflow-auto"><StudioImage src={zoom.url} alt={zoom.path} className="h-auto w-full object-contain"/></div>}

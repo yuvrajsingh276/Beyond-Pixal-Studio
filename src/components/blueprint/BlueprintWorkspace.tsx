@@ -1407,23 +1407,15 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
           ai={()=>void extractMarkdownStory(rawMd)} busy={mdExtracting}>
           {parsedPreview && (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#16A34A]/35 bg-[#16A34A]/10 p-3 text-xs text-[#16A34A] dark:text-emerald-300">
-                <span>
-                  Extracted <strong>{parsedPreview.parts.length} Part(s)</strong> and{" "}
-                  <strong>
-                    {parsedPreview.parts.reduce((a, p) => a + p.scenes.length, 0)} Scene(s)
-                  </strong>
-                  .
-                </span>
-                <span className="rounded-full bg-[#16A34A]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
-                  {mdExtractSource === "gemini" ? "Gemini AI Extracted" : "Local MD Parsed"}
-                </span>
-              </div>
+              <p className="text-xs font-medium text-[var(--text-muted)]">
+                {mdExtractSource === "gemini" ? "AI preview" : "On-device preview"} · {channelLabel}
+              </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className={labelClass}>Parsed Title</label>
+                  <label htmlFor="import-title" className={labelClass}>Story title</label>
                   <input
                     className={inputClass}
+                    id="import-title"
                     value={parsedPreview.title}
                     onChange={(e) =>
                       setParsedPreview({ ...parsedPreview, title: e.target.value })
@@ -1431,8 +1423,9 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                   />
                 </div>
                 <div>
-                  <label className={labelClass}>Format</label>
+                  <label htmlFor="import-format" className={labelClass}>Format</label>
                   <select
+                    id="import-format"
                     className={inputClass}
                     value={parsedPreview.format}
                     onChange={(e) =>
