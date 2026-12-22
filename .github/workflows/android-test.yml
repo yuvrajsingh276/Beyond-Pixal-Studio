@@ -1,7 +1,7 @@
 name: Studio Android test APK
 on:
-  push:
-    branches: [android/studio-v1-test]
+  pull_request:
+    paths: ["mobile/**", ".github/workflows/android-test.yml"]
   workflow_dispatch:
 permissions:
   contents: read
