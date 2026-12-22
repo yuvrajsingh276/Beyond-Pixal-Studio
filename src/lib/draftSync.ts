@@ -40,8 +40,8 @@ export function hasBlueprintContent(b: BlueprintStory) {
     p.videoTitle, p.description, p.tags, b.alternativeTitles, p.thumbnailPrompt,
     p.thumbnailName, p.thumbnailDataUrl, p.youtubeUrl, p.publishingDate,
   ].some(value => value?.trim()) ||
-    (p.hashtags != null && p.hashtags !== "#beyondpixels #3danimation #hinglish") ||
-    (p.playlist != null && p.playlist !== "What If? — 3D Simulations") ||
+    (p.hashtags != null && p.hashtags !== (b.initialPublishingDefaults?.hashtags ?? "#beyondpixels #3danimation #hinglish")) ||
+    (p.playlist != null && p.playlist !== (b.initialPublishingDefaults?.playlist ?? "What If? — 3D Simulations")) ||
     b.parts.some(part => part.scenes.some(s => s.visualDescription?.trim() || s.exactNarration?.trim() || s.animationDescription?.trim())));
 }
 

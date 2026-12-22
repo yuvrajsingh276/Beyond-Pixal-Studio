@@ -18,7 +18,6 @@ import { deadlineItems, localDateKey } from "@/lib/productionInsights";
 import { STORY_PRODUCTION_STEPS, getProductionPercent } from "@/lib/productionSteps";
 import { Story } from "@/types/studio";
 import {
-  Badge,
   Card,
   EmptyState,
   primaryBtnClass,
@@ -136,12 +135,12 @@ export default function OverviewPage() {
 
   const pipelineItems = useMemo(
     () =>
-      visibleStories.map((st) => {
+    [...inProductionStories].sort((a,b)=>(a.uploadDate || "9999").localeCompare(b.uploadDate || "9999")).slice(0,3).map((st) => {
         const done = isStoryCompleted(st.id);
         const { pct, stage } = calculateStoryProgress(st, done);
         return { story: st, done, pct, stage };
       }),
-    [visibleStories, isStoryCompleted]
+    [inProductionStories, isStoryCompleted]
   );
 
   const alerts = deadlineItems(visibleStories, new Set(completedStories.map((story) => story.id)), localDateKey(nowDate));
@@ -285,19 +284,19 @@ export default function OverviewPage() {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-card)] pb-3.5">
           <div>
             <h2 className="font-heading text-lg font-extrabold text-[var(--text-primary)]">
-              Production Pipeline
+            Next in production
             </h2>
             <p className="text-xs text-[var(--text-muted)]">
-              Real-time completion progress for every video in your workspace.
+            Up to three active videos by planned date.
             </p>
           </div>
-          <Badge variant="blue">{pipelineItems.length} Video(s)</Badge>
+          <Link href="/production" className={secondaryBtnClass}>View all ({inProductionStories.length})</Link>
         </div>
 
         {pipelineItems.length === 0 ? (
           <EmptyState
             icon={<Clapperboard className="h-6 w-6" />}
-            title="No videos in pipeline yet"
+            title="No active videos"
             description="Create a story in New Story or click any date on the Dashboard Calendar to start tracking progress."
             action={
               <Link href="/stories" className={primaryBtnClass}>

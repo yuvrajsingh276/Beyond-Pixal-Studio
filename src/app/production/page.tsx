@@ -138,6 +138,7 @@ export default function ProductionWorkspacePage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Production Workspace" subtitle="Manage scheduled stories, track production, assign tasks and review videos." actions={<Link href="/stories" className={primaryBtnClass}><Plus className="h-4 w-4" /> New story</Link>} />
+      <Link className={secondaryBtnClass} href="/completed">Completed videos ({visible.length-active})</Link>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {[[visible.length, "Stories"], [active, "In production"], [pendingTasks, "Open tasks"], [reviewCount, "Awaiting review"]].map(([value, label]) => (
           <Card key={label} className="p-3"><p className="text-xl font-bold tabular-nums">{value}</p><p className="text-xs text-[var(--text-muted)]">{label}</p></Card>

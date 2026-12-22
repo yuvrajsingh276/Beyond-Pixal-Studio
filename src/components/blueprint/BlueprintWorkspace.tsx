@@ -33,7 +33,6 @@ import { VideoFormat } from "@/types/studio";
 import { FORMAT_COLOR_THEMES, getFormatTheme } from "@/lib/formatColors";
 import {
   EMPTY_BLUEPRINT_TEMPLATE,
-  createEmptyBlueprint,
   createEmptyScene,
 } from "@/data/blueprintSample";
 import { parseBlueprintMarkdown } from "@/lib/blueprintMarkdown";
@@ -49,6 +48,8 @@ import {
   secondaryBtnClass,
 } from "@/components/ui/StudioUI";
 import { BorderGlow, SpecularButton } from "@/components/reactbits";
+import { newDraft } from "@/lib/studioPreferences";
+import { MediaUpload } from "@/components/MediaUpload";
 import { SceneEditorModal } from "./SceneEditorModal";
 import { findStoryForBlueprint, readBlueprints, writeBlueprints } from "@/lib/blueprintStorage";
 import { edited, pending, acknowledge, reconcile, saveRows, chooseDraft, hasBlueprintContent } from "@/lib/draftSync";
@@ -243,6 +244,9 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
   } | null>(null);
 
   // AI Story Generator Modal + Voice Input
+  const [preview, setPreview] = useState<BlueprintStory|null>(null);
+  const aiController = React.useRef<AbortController | null>(null);
+  
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiFormat, setAiFormat] = useState<VideoFormat>("Long-form");
@@ -261,6 +265,8 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
     recognitionRef.current = null;
     setIsListening(false);
   };
+
+  const closeAI = () => { aiController.current?.abort(); setPreview(null); setAiModalOpen(false); setAiLoading(false); stopVoiceInput(); };
 
   const toggleVoiceInput = () => {
     setVoiceError(null);
@@ -372,7 +378,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
       const remaining = prev.filter((b) => b.id !== deletedId);
       const next = remaining.find(b => b.createdBy === channelOwner);
       if (!next) {
-        const fresh = createEmptyBlueprint(`BP-${String(remaining.length + 1).padStart(3, "0")}`, "Short", channelOwner);
+        const fresh = newDraft(`BP-${String(remaining.length + 1).padStart(3, "0")}`, channelOwner);
         setSelectedBpId(fresh.id);
         return [fresh, ...remaining];
       }
@@ -403,7 +409,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
         } else {
           const content = parsed.filter(hasBlueprintContent);
           const code = `BP-${String(content.length + 1).padStart(3, "0")}`;
-          const fresh = createEmptyBlueprint(code, "Short", channelOwner);
+          const fresh = newDraft(code, channelOwner);
           setBlueprints([fresh, ...content]);
           setSelectedBpId(fresh.id);
         }
@@ -438,7 +444,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
         } else {
           const nonEmpty = available.filter(hasBlueprintContent);
           const nextCode = `BP-${String(nonEmpty.length + 1).padStart(3, "0")}`;
-          const fresh = createEmptyBlueprint(nextCode, "Short", defaultOwner);
+          const fresh = newDraft(nextCode, defaultOwner);
           setBlueprints(prev => [fresh, ...reconcile(nonEmpty, prev.filter(hasBlueprintContent), true)]);
           setSelectedBpId(fresh.id);
         }
@@ -624,18 +630,24 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
   const handleGenerateWithAI = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!aiPrompt.trim() || !canEdit) return;
+    aiController.current?.abort();
+    const controller = new AbortController();
+    aiController.current = controller;
     setAiLoading(true);
     setAiError(null);
     try {
       const res = await fetch("/api/ai-story", {
-        method: "POST",
+        signal:controller.signal, method:"POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: aiPrompt, format: aiFormat }),
       });
       const data = await res.json();
+      if (controller.signal.aborted) return;
       if (data?.ok && data.story) {
         const gen = data.story;
-        const partId = activeBp.parts[0]?.id ?? `part-${activeBp.id}-generated`;
+        const generated = newDraft("BP-" + String(blueprints.length+1).padStart(3,"0"), channelOwner, aiFormat);
+        generated.productionType = activeBp.productionType;
+        const partId = generated.parts[0].id;
         const newScenes: BlueprintScene[] = (gen.scenes || []).map(
           (
             sc: {
@@ -663,39 +675,25 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
           })
         );
 
-        patchBp({
+        setPreview({ ...generated,
           title: gen.title,
           format: gen.format,
           category: gen.category,
           shortDescription: gen.concept,
           fullConcept: gen.concept,
           script: {
-            ...activeBp.script,
+            ...generated.script,
             hook: gen.hook,
             fullNarration: gen.fullNarration,
           },
           parts: [
             {
-              ...(activeBp.parts[0] ?? {
-                id: partId,
-                partNumber: 1,
-                title: "Part 1 — Generated Story",
-                description: gen.concept,
-                narrativePurpose: "AI Generated",
-                startTimestamp: "00:00",
-                endTimestamp: "05:00",
-                targetDuration: "5m",
-                narration: gen.fullNarration,
-                visualSummary: "",
-                status: "In Progress",
-                assignedPerson: channelOwner,
-                productionNotes: "",
-              }),
+              ...generated.parts[0],
               scenes: newScenes,
             },
           ],
           publishing: {
-            ...activeBp.publishing,
+            ...generated.publishing,
             videoTitle: gen.youtubeTitle,
             alternativeTitles: gen.alternativeTitles,
             description: gen.youtubeDescription,
@@ -704,15 +702,14 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
             thumbnailPrompt: gen.thumbnailPrompt,
           },
         });
-        setAiModalOpen(false);
-        setAiPrompt("");
+        return;
       } else {
         setAiError(data?.error || "Could not generate the story. Please try again.");
       }
     } catch {
-      setAiError("Network error. Your existing story is unchanged. Please retry.");
+      if (!controller.signal.aborted) setAiError("Could not generate the preview. Your story is unchanged.");
     } finally {
-      setAiLoading(false);
+      if (!controller.signal.aborted) setAiLoading(false);
     }
   };
 
@@ -762,6 +759,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
             {canEdit && (
               <button
                 onClick={() => {
+                  setAiError(null); setPreview(null);
                   setAiFormat(activeBp.format);
                   setAiModalOpen(true);
                 }}
@@ -776,7 +774,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                 onClick={() => {
                   const code = `BP-${String(blueprints.length + 1).padStart(3, "0")}`;
                   const defaultOwner = channelOwner;
-                  const created = createEmptyBlueprint(code, "Short", defaultOwner);
+                  const created = newDraft(code, defaultOwner);
                   setBlueprints((prev) => [created, ...prev]);
                   setSelectedBpId(created.id);
                   setSection("Concept");
@@ -793,10 +791,10 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                   setParsedPreview(null);
                   setImportOpen(true);
                 }}
-                className={secondaryBtnClass + " justify-center min-h-[44px] px-4 text-xs sm:text-sm whitespace-nowrap"}
+                className="min-h-11 px-2 text-xs font-medium underline underline-offset-4"
               >
                 <Upload className="h-4 w-4 shrink-0" />
-                Import MD
+                Import Markdown
               </button>
             )}
           </div>
@@ -968,6 +966,12 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
 
 
           <div>
+            <label className={labelClass}>Production type
+              <select className={inputClass} disabled={!canEdit} value={activeBp.productionType || "Hybrid"}
+                onChange={e=>patchBp({productionType:e.target.value as BlueprintStory["productionType"]})}>
+                {["Hybrid","AI Video","3D Animation","Motion Graphics"].map(type=><option key={type}>{type}</option>)}
+              </select>
+            </label>
             <label htmlFor="story-summary" className={labelClass}>Story Concept / Summary</label>
             <textarea id="story-summary"
               rows={3}
@@ -1113,7 +1117,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                         className="inline-flex items-center gap-1 font-semibold text-[#2769E8] dark:text-[#93C5FD] hover:underline"
                       >
                         <SlidersHorizontal className="h-3 w-3" />
-                        8-Tab Scene Editor (AI / Blender / Sound)
+                        Scene Editor (AI / Blender / Sound)
                       </button>
                     </div>
                   </div>
@@ -1134,7 +1138,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
               YouTube Details (Title, Description, Tags & Thumbnail)
             </h2>
           </div>
-          <Badge variant="blue">{activeBp.publishing.publishingStatus}</Badge>
+          <Badge variant="blue">{activeBp.storyId && isStoryCompleted(activeBp.storyId) ? "Marked published" : activeBp.storyId ? "Scheduled" : "Draft"}</Badge>
         </div>
 
         <div className="grid gap-5 lg:grid-cols-12">
@@ -1265,24 +1269,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
               <div>
                 <label htmlFor="publishing-status" className={labelClass}>Publishing Status & URL</label>
                 <div className="flex flex-col gap-2 sm:flex-row">
-                  <select id="publishing-status"
-                    className={inputClass + " w-32"}
-                    disabled={!canEdit}
-                    value={activeBp.publishing.publishingStatus}
-                    onChange={(e) =>
-                      patchBp({
-                        publishing: {
-                          ...activeBp.publishing,
-                          publishingStatus: e.target.value as BlueprintStory["publishing"]["publishingStatus"],
-                        },
-                      })
-                    }
-                  >
-                    <option value="Draft">Draft</option>
-                    <option value="Ready">Ready</option>
-                    <option value="Scheduled">Scheduled</option>
-                    <option value="Published">Published</option>
-                  </select>
+                  <input id="publishing-status" className={inputClass} readOnly value={activeBp.storyId && isStoryCompleted(activeBp.storyId) ? "Marked published" : activeBp.storyId ? "Scheduled" : "Draft"}/>
                   <input aria-label="YouTube video URL"
                     className={inputClass}
                     disabled={!canEdit}
@@ -1315,31 +1302,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
               </div>
             )}
             {canEdit && (
-              <label className={secondaryBtnClass + " w-full cursor-pointer text-xs"}>
-                <ImageIcon className="h-4 w-4" />
-                Upload Thumbnail
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      patchBp({
-                        publishing: {
-                          ...activeBp.publishing,
-                          thumbnailName: f.name,
-                          thumbnailDataUrl:
-                            typeof reader.result === "string" ? reader.result : undefined,
-                        },
-                      });
-                    };
-                    reader.readAsDataURL(f);
-                  }}
-                />
-              </label>
+              <MediaUpload key={activeBp.id} owner={channelOwner} kind="image" onSave={(thumbnailDataUrl,thumbnailName)=>patchBp({publishing:{...activeBp.publishing,thumbnailDataUrl,thumbnailName}})}/>
             )}
             <div>
               <label className={labelClass}>Thumbnail AI Prompt</label>
@@ -1397,8 +1360,10 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
         </div>
       )}
 
-      {/* 8-Tab Scene Editor Modal */}
+      {/* Scene Editor Modal */}
       <SceneEditorModal
+        key={editingScene?.id || "closed"}
+        productionType={activeBp.productionType || "Hybrid"} owner={channelOwner}
         scene={editingScene}
         partTitle={editingPart?.title ?? ""}
         open={Boolean(editingScene)}
@@ -1544,11 +1509,31 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
       {/* AI Story Generator Modal */}
       <Modal
         open={aiModalOpen}
-        onClose={() => setAiModalOpen(false)}
-        title="AI Story Writer — Auto-Fill Complete Story"
+        onClose={closeAI}
+        title="AI Story Writer"
         maxWidth="max-w-xl"
       >
-        <form onSubmit={handleGenerateWithAI} className="space-y-4">
+        {preview ? <div className="space-y-4">
+          <h3 className="font-bold">{preview.title}</h3>
+          <p>{preview.fullConcept}</p>
+          <p className="whitespace-pre-wrap">{preview.script.fullNarration}</p>
+          {preview.parts[0].scenes.map((scene,i)=><p key={scene.id}>{i+1}. {scene.visualDescription}</p>)}
+          <p className="text-sm">{preview.publishing.videoTitle} · {preview.publishing.tags}</p>
+          <div className="flex flex-wrap gap-2">
+            <button className={primaryBtnClass} onClick={()=>{
+              setBlueprints(prev=>[edited(preview), ...prev.filter(b=>b.id!==activeBp.id || hasBlueprintContent(b))]);
+              setSelectedBpId(preview.id); setSection("Concept"); setAiPrompt(""); closeAI();
+            }}>Save as new draft</button>
+            {!activeBp.storyId && hasBlueprintContent(activeBp) && <button className={secondaryBtnClass} onClick={()=>{
+              if (!window.confirm("Replace this draft? A separate backup will stay in the story list.")) return;
+              const backup = edited({...activeBp, id:crypto.randomUUID(),code:preview.code,title:"Backup · "+(activeBp.title || activeBp.code)});
+              setBlueprints(prev=>[backup,...prev]);
+              patchBp({...preview,id:activeBp.id,code:activeBp.code,createdAt:activeBp.createdAt});
+              setSection("Concept"); setAiPrompt(""); closeAI();
+            }}>Replace draft &amp; keep backup</button>}
+            <button className={secondaryBtnClass} onClick={()=>setPreview(null)}>Edit prompt</button>
+          </div>
+        </div> : <form onSubmit={handleGenerateWithAI} className="space-y-4">
           {aiError && <p role="alert" className="text-sm text-[var(--text-primary)]">{aiError}</p>}
           <p className="text-xs text-[var(--text-muted)]">
             Apna topic ya idea likho. AI Concept, Script, Scenes aur YouTube details ka draft banayega.
@@ -1626,8 +1611,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
             <button
               type="button"
               onClick={() => {
-                stopVoiceInput();
-                setAiModalOpen(false);
+                closeAI();
               }}
               className={secondaryBtnClass}
             >
@@ -1635,10 +1619,10 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
             </button>
             <button type="submit" disabled={aiLoading} className={primaryBtnClass}>
               <Sparkles className="h-4 w-4" />
-              {aiLoading ? "Generating..." : "Generate & Auto-Fill"}
+              {aiLoading ? "Generating..." : "Generate preview"}
             </button>
           </div>
-        </form>
+        </form>}
       </Modal>
 
       {/* Calendar Preview Modal (Mark Story Complete -> Green Open Slots) */}
@@ -1698,11 +1682,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                 type="button"
                 onClick={() => {
                   const code = `BP-${String(blueprints.length + 1).padStart(3, "0")}`;
-                  const created = createEmptyBlueprint(
-                    code,
-                    activeBp.format,
-                    channelOwner
-                  );
+                  const created = newDraft(code, channelOwner);
                   setBlueprints((prev) => [created, ...prev]);
                   setSelectedBpId(created.id);
                   setSection("Concept");
