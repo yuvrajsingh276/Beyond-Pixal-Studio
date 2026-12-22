@@ -1,3 +1,4 @@
+import {zipSync,strToU8} from "fflate";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
@@ -167,6 +168,35 @@ try {
   await visible(page.getByText("2 words · ~0m 1s",{exact:true}));
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth + 1));
   await page.screenshot({path:artifacts+"/mobile-editor.png",fullPage:true});
+  await page.getByRole("button",{name:"Import MD / ZIP"}).click();
+  const storyFile=page.getByLabel("Choose story file");
+  const pixel=await page.evaluate(()=>{const c=document.createElement("canvas");c.width=80;c.height=80;return c.toDataURL("image/png").split(",")[1]});
+  await storyFile.setInputFiles({name:"story.zip",mimeType:"application/zip",buffer:Buffer.from(zipSync({
+    "story.md":strToU8("# Preview episode\n![Hero](hero.png)"),
+    "hero.png":Buffer.from(pixel,"base64")
+  }))});
+  await page.getByRole("button",{name:"Review preview"}).click();
+  await visible(page.locator('input[value="Preview episode"]'));
+  await page.screenshot({path:artifacts+"/story-preview.png"});
+  await page.getByRole("button",{name:"Zoom hero.png"}).click();
+  await visible(page.getByRole("dialog",{name:"Reference image"}));
+  await page.keyboard.press("Escape");
+  const downloading=page.waitForEvent("download");
+  await page.getByRole("link",{name:"Download hero.png"}).click();
+  const webp=await downloading;
+  assert.equal(webp.suggestedFilename(),"hero.webp");
+  const stream=await webp.createReadStream();
+  const chunks=[];
+  for await(const chunk of stream)chunks.push(chunk);
+  const saved=Buffer.concat(chunks);
+  assert.ok(saved.length<1000000&&saved.toString("ascii",8,12)==="WEBP");
+  await page.getByRole("button",{name:"Back",exact:true}).click();
+  await page.getByLabel("Or paste Markdown").fill("# Markdown preview");
+  await page.getByRole("button",{name:"Preview on device"}).click();
+  await page.getByRole("button",{name:"Review preview"}).click();
+  await visible(page.locator('input[value="Markdown preview"]'));
+  await page.keyboard.press("Escape");
+  await visible(page.getByLabel(/Full Narration Script/));
   await page.getByRole("button",{name:"Next: Scenes"}).click();
   await visible(page.getByRole("region",{name:"Scenes editor"}));
   await page.getByRole("button",{name:"Next: YouTube"}).click();
