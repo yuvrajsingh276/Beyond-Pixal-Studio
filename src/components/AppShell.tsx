@@ -127,6 +127,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   const activeNav = NAV_ITEMS.find((item) => isActive(item.href)) ?? NAV_ITEMS[0];
+  const activeChannel = isAdmin && (adminViewFilter==="ALL" || adminViewFilter==="Yuvraj") ? "All channels" : channelNames[selectedChannelOwner];
+  const syncLabel = storySyncStatus === "checking" ? "Checking cloud connection…" : storySyncStatus === "saving" ? "Saving calendar stories…" : storySyncStatus === "saved" ? "Calendar stories saved to cloud" : storySyncStatus === "error" ? "Calendar story sync failed. Changes may only be on this device." : "Calendar stories stored locally";
+  const syncIndicator = <details className="relative">
+    <summary aria-label={"Calendar storage: "+syncLabel} className="flex size-11 cursor-pointer list-none items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]">
+      <HardDrive className="size-[18px]" aria-hidden="true"/>
+      <span className={`absolute right-2 top-2 size-2 rounded-full ${storySyncStatus==="saved"?"bg-emerald-600":storySyncStatus==="error"?"bg-red-600":storySyncStatus==="local"?"bg-slate-400":"bg-blue-500"}`}/>
+    </summary>
+    <p className="absolute right-0 top-full z-50 w-48 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] p-3 text-xs shadow-lg">{syncLabel}</p>
+  </details>;
 
   return (
     <div className="min-h-screen bg-[var(--bg-page)] text-[var(--text-primary)]">
@@ -246,14 +255,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 Beyond Pixels
               </div>
               <div className="truncate text-xs font-medium text-[#2563EB] dark:text-[#93C5FD]">
-                {activeNav.label}
+              {activeChannel}
               </div>
             </div>
           </Link>
         </div>
 
         <div className="flex items-center gap-2">
-          <AnimatedThemeToggler />
+          {syncIndicator}<AnimatedThemeToggler />
         </div>
       </header>
 
@@ -346,9 +355,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Desktop Sticky Frosted Top Utility Bar */}
         <header className="hidden lg:sticky lg:top-0 lg:z-20 lg:flex lg:h-16 lg:items-center lg:justify-between border-b border-[var(--border-card)] bg-[var(--bg-page)]/80 px-8 backdrop-blur-md">
           <div className="flex items-center gap-2.5 text-xs text-[var(--text-muted)]">
-            <span className="font-semibold text-[var(--text-primary)]">{activeNav.label}</span>
-            <span>·</span>
-            <span>{activeNav.description}</span>
+            <span className="font-semibold text-[var(--text-primary)]">{activeChannel}</span><span>·</span><span>{activeNav.label}</span>
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -357,22 +364,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {user}
               </span>
             )}
-            <AnimatedThemeToggler />
+            {syncIndicator}<AnimatedThemeToggler />
           </div>
         </header>
 
         {/* Main Page Content (top-padded on mobile for fixed header) */}
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-20 pb-10 sm:px-6 lg:px-8 lg:pt-8">
-          {(pathname!=="/stories" || storySyncStatus==="error" || storySyncStatus==="saving") && <div role="status" aria-live="polite" className="mb-3 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-            <HardDrive className="h-4 w-4" aria-hidden="true" />
-            {storySyncStatus === "checking" ? "Checking cloud connection…" : storySyncStatus === "saving" ? "Saving calendar stories…" : storySyncStatus === "saved" ? "Calendar stories saved to cloud" : storySyncStatus === "error" ? "Calendar story sync failed. Changes may only be on this device." : "Calendar stories stored locally"}
+          <span role="status" className="sr-only">{syncLabel}</span>
+          {storySyncStatus==="error" && <div role="alert" className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-red-500/40 p-3 text-sm">{syncLabel}
             {storySyncStatus==="error" && <button type="button" onClick={retryStorySync} className="gk-btn-secondary">Retry sync</button>}
             {storySyncStatus === "error" && !supabaseConnected && <Link className="underline" href="/settings">Check connection settings</Link>}
           </div>}
           {children}
         </main>
 
-        <footer className="mx-auto w-full max-w-6xl px-4 pb-6 sm:px-6 lg:px-8">
+        <footer className="hidden sm:block mx-auto w-full max-w-6xl px-4 pb-6 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-card)] pt-4 text-xs text-[var(--text-muted)]">
             <span>Beyond Pixels Studio</span>
           </div>

@@ -1,10 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import {StoryCover,useStoryCovers} from "@/components/StoryCover";
+import {displayDate} from "@/lib/displayDate";
 import Link from "next/link";
-import { CheckCircle2, ClipboardList, Film, Plus, Search } from "lucide-react";
+import { CheckCircle2, ClipboardList, Film, SlidersHorizontal, Plus, Search } from "lucide-react";
 import { uid, useStudio } from "@/context/StudioContext";
-import { Badge, Card, EmptyState, PageHeader, inputClass, labelClass, primaryBtnClass, secondaryBtnClass } from "@/components/ui/StudioUI";
+import { Modal, Badge, Card, EmptyState, PageHeader, inputClass, labelClass, primaryBtnClass, secondaryBtnClass } from "@/components/ui/StudioUI";
 import { STORY_PRODUCTION_STEPS, getProductionPercent } from "@/lib/productionSteps";
 import { MAX_STORY_TASKS, nextVideoReview, storyMatches, workflowStep } from "@/lib/productionWorkflow";
 import type { Story, StoryWorkflowTask, VideoReview } from "@/types/studio";
@@ -21,7 +23,7 @@ function StoryMeta({ story, completed }: { story: Story; completed: boolean }) {
         <Badge variant={story.format === "Short" ? "amber" : "purple"}>{story.format}</Badge>
         <Badge variant={completed ? "green" : "blue"}>{STORY_PRODUCTION_STEPS[step - 1].shortLabel}</Badge>
       </div>
-      <p className="text-xs text-[var(--text-muted)]">{story.createdBy || "Yuvraj"} · Upload {story.uploadDate || "not scheduled"}</p>
+      <p className="text-xs text-[var(--text-muted)]">{story.createdBy || "Yuvraj"} · Upload {displayDate(story.uploadDate) || "not scheduled"}</p>
       <div className="flex items-center gap-2">
         <progress aria-label={`Production progress for ${story.title}`} value={progress} max={100} className="h-2 min-w-0 flex-1 accent-blue-600" />
         <span className="text-xs font-semibold tabular-nums">{progress}%</span>
@@ -115,6 +117,9 @@ function ReviewEditor({ story, isAdmin, onReview }: {
 
 export default function ProductionWorkspacePage() {
   const { state, hydrated, isVisibleToViewer, isStoryCompleted, isAdmin, currentUser, updateState, setStoryProductionStep, setEpisodeCompleted } = useStudio();
+  const cover=useStoryCovers();
+  const [filters,setFilters]=useState(false);
+  const [more,setMore]=useState<Story|null>(null);
   const [view, setView] = useState<View>("Stories");
   const [query, setQuery] = useState("");
   const [format, setFormat] = useState("All");
@@ -137,31 +142,48 @@ export default function ProductionWorkspacePage() {
   if (!hydrated) return <p role="status" className="p-4 text-sm">Loading production workspace…</p>;
   return (
     <div className="space-y-4">
-      <PageHeader title="Production Workspace" subtitle="Manage scheduled stories, track production, assign tasks and review videos." actions={<Link href="/stories" className={primaryBtnClass}><Plus className="h-4 w-4" /> New story</Link>} />
-      <Link className={secondaryBtnClass} href="/completed">Completed videos ({visible.length-active})</Link>
+      <PageHeader title="Production Workspace" subtitle="Plan, assign and review videos." actions={<div className="calendar-actions flex gap-2">
+        <Link href="/stories" className={primaryBtnClass}><Plus className="h-4 w-4"/>New Story</Link>
+        <Link className={secondaryBtnClass} href="/completed">Completed ({visible.length-active})</Link>
+      </div>}/>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {[[visible.length, "Stories"], [active, "In production"], [pendingTasks, "Open tasks"], [reviewCount, "Awaiting review"]].map(([value, label]) => (
           <Card key={label} className="p-3"><p className="text-xl font-bold tabular-nums">{value}</p><p className="text-xs text-[var(--text-muted)]">{label}</p></Card>
         ))}
       </div>
       <Card className="space-y-4 p-3 sm:p-4">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="Workspace view">
-          {VIEWS.map((item) => <button type="button" key={item} aria-pressed={view === item} onClick={() => setView(item)} className={`min-h-11 rounded-xl border px-2 text-sm font-semibold ${view === item ? "border-blue-600 bg-blue-600 text-white" : "border-[var(--border-card)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"}`}>{item}</button>)}
+        <div className="studio-switch" role="group" aria-label="Workspace view">
+          {VIEWS.map(item=><button type="button" key={item} aria-label={item} aria-pressed={view===item} onClick={()=>setView(item)}>{item==="Team tasks"?"Tasks":item==="Video review"?"Review":item}</button>)}
         </div>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          <label className={labelClass}>Search stories<div className="relative"><Search aria-hidden="true" className="absolute left-3 top-3.5 h-4 w-4 text-[var(--text-muted)]" /><input value={query} onChange={(event) => setQuery(event.target.value)} className={inputClass + " pl-9"} placeholder="Title, code or owner" /></div></label>
+        <div className="flex items-center gap-2">
+          <label className="relative min-w-0 flex-1"><span className="sr-only">Search stories</span><Search aria-hidden="true" className="absolute left-3 top-3.5 size-4"/><input value={query} onChange={e=>setQuery(e.target.value)} className={inputClass+" pl-9"} placeholder="Search stories"/></label>
+          <button className={secondaryBtnClass} onClick={()=>setFilters(true)}><SlidersHorizontal size={16}/>Filters{(format!=="All"||status!=="All")?" •":""}</button>
+        </div>
+        <Modal open={filters} onClose={()=>setFilters(false)} title="Filter stories">
+        <div className="space-y-4">
           <label className={labelClass}>Format<select value={format} onChange={(event) => setFormat(event.target.value)} className={inputClass}><option>All</option><option>Short</option><option>Long-form</option></select></label>
           <label className={labelClass}>Production status<select value={status} onChange={(event) => setStatus(event.target.value)} className={inputClass}><option>All</option><option>In production</option><option>Completed</option></select></label>
-        </div>
+          <div className="flex flex-wrap gap-2"><button className={secondaryBtnClass} onClick={()=>{setFormat("All");setStatus("All");}}>Clear filters</button><button className={primaryBtnClass} onClick={()=>setFilters(false)}>Show results ({ordered.length})</button></div>
+        </div></Modal>
+        <Modal open={!!more} onClose={()=>setMore(null)} title="Story actions">
+          {more && <div className="grid gap-3"><strong>{more.title}</strong>
+            {["Team tasks","Video review"].map(v=><button key={v} className={secondaryBtnClass} onClick={()=>{setSelectedId(more.id);setView(v as View);setMore(null);}}>{v}</button>)}
+          </div>}
+        </Modal>
       </Card>
       {ordered.length === 0 ? <EmptyState icon={<Film className="h-6 w-6" />} title="No matching stories" description="Change the filters or schedule a story from the story editor." action={<button onClick={() => { setQuery(""); setFormat("All"); setStatus("All"); }} className={secondaryBtnClass}>Clear filters</button>} /> : (
         <>
           {view === "Stories" && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{ordered.map((story) => (
             <Card key={story.id} className="flex flex-col gap-3 p-4">
+          <StoryCover src={cover(story)}/>
               <p className="text-xs font-medium text-[var(--text-muted)]">{story.code}</p>
               <Link className="break-words font-heading text-base font-bold hover:underline" href={`/stories/${encodeURIComponent(story.id)}`}>{story.title}</Link>
               <StoryMeta story={story} completed={isStoryCompleted(story.id)} />
-              <Link className={secondaryBtnClass + " mt-auto"} href={`/stories/${encodeURIComponent(story.id)}`}>Open story</Link>
+          <div className="mt-auto flex flex-wrap gap-2">
+            <Link className={secondaryBtnClass+" flex-1"} href={"/stories/"+encodeURIComponent(story.id)}>Open story</Link>
+            {story.blueprintId && <Link className={secondaryBtnClass} href={"/stories?blueprint="+encodeURIComponent(story.blueprintId)}>Edit</Link>}
+            <button className={secondaryBtnClass} aria-label={"More actions for "+story.title} onClick={()=>setMore(story)}>•••</button>
+          </div>
             </Card>
           ))}</div>}
           {view === "Kanban" && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Production Kanban board">

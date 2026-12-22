@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import {StoryCover,useStoryCovers} from "@/components/StoryCover";
+import {displayDate} from "@/lib/displayDate";
 import Link from "next/link";
 import {
   FileText,
@@ -74,6 +76,7 @@ export default function OverviewPage() {
     isStoryCompleted,
   } = useStudio();
 
+  const cover=useStoryCovers();
   const [nowDate, setNowDate] = useState<Date>(() => new Date());
   useEffect(() => {
     const id = window.setInterval(() => setNowDate(new Date()), 60000);
@@ -202,6 +205,7 @@ export default function OverviewPage() {
           <div className="space-y-1">
             <h2 className="font-heading text-base font-bold">Needs attention</h2>
             {state.settings.deadlineAlerts && alerts.length > 0 && <p className="text-sm text-[var(--text-muted)]">{overdueCount} overdue · {alerts.length - overdueCount} due in the next 7 days</p>}
+            {state.settings.deadlineAlerts && alerts.slice(0,3).map(item=><Link className="flex min-h-11 items-center justify-between gap-3 border-t border-[var(--border-card)] text-sm" key={item.id} href={"/stories/"+encodeURIComponent(item.storyId)}><span className="truncate font-semibold">{item.title}</span><span className={item.daysLeft<0?"shrink-0 text-rose-700 dark:text-rose-300":"shrink-0"}>{displayDate(item.date)}</span></Link>)}
             {state.settings.reviewAlerts && reviewCount > 0 && <p className="text-sm text-[var(--text-muted)]">{reviewCount} video reviews need attention</p>}
           </div>
           <Link href="/reports#deadlines" className={secondaryBtnClass}>View alerts</Link>
@@ -213,7 +217,7 @@ export default function OverviewPage() {
         <Card className="p-4 sm:p-5 space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[var(--text-muted)]">
-              Panel Content
+              Total stories
             </span>
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#2563EB]/12 text-[#2563EB]">
               <FileText className="h-4 w-4" />
@@ -223,11 +227,11 @@ export default function OverviewPage() {
             <CountUp to={visibleStories.length} />
           </div>
           <div className="text-[11px] text-[var(--text-muted)]">
-            {completedStories.length} completed · {inProductionStories.length} active
+            {completedStories.length} completed
           </div>
         </Card>
 
-        <Card className="p-4 sm:p-5 space-y-2">
+        {ytStats.connected && <Card className="p-4 sm:p-5 space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[var(--text-muted)]">
               Published Views
@@ -242,7 +246,7 @@ export default function OverviewPage() {
           <div className="text-[11px] text-[var(--text-muted)]">
             {ytStats.connected ? "Live from YouTube" : "Connect YouTube in Analysis"}
           </div>
-        </Card>
+        </Card>}
 
         <Card className="p-4 sm:p-5 space-y-2">
           <div className="flex items-center justify-between">
@@ -261,7 +265,7 @@ export default function OverviewPage() {
           </div>
         </Card>
 
-        <Card className="p-4 sm:p-5 space-y-2">
+        {ytStats.connected ? <Card className="p-4 sm:p-5 space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[var(--text-muted)]">
               Subscribers
@@ -276,7 +280,10 @@ export default function OverviewPage() {
           <div className="text-[11px] text-[var(--text-muted)]">
             {ytStats.connected ? "Total channel subscribers" : "Connect YouTube in Analysis"}
           </div>
-        </Card>
+        </Card> : <Card className="col-span-2 flex flex-wrap items-center justify-between gap-3 p-4">
+          <div><h2 className="font-semibold">YouTube metrics</h2><p className="text-sm text-[var(--text-muted)]">Connect a channel to see views and subscribers.</p></div>
+          <Link className={secondaryBtnClass} href="/settings#integrations">Connect YouTube</Link>
+        </Card>}
       </div>
 
       {/* Large Production Pipeline Card */}
@@ -323,6 +330,7 @@ export default function OverviewPage() {
                 >
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0 flex flex-wrap items-center gap-2">
+                      <StoryCover small src={cover(story)}/>
                       <span
                         className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${theme.badgeClass}`}
                       >
@@ -333,9 +341,10 @@ export default function OverviewPage() {
                         )}
                         {theme.shortLabel}
                       </span>
-                      <span className="font-heading text-sm font-bold text-[var(--text-primary)] truncate">
+                      <span className="font-heading text-sm font-bold text-[var(--text-primary)] line-clamp-2 break-words">
                         {story.title}
                       </span>
+                      {story.uploadDate && <span className="text-xs font-medium">{displayDate(story.uploadDate)}</span>}
                       {isAdmin && story.createdBy && (
                         <span className="text-[11px] text-[var(--text-muted)]">
                           · {story.createdBy}
