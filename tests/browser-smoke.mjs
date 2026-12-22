@@ -1,3 +1,4 @@
+import {zipSync,strToU8} from "fflate";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
@@ -167,6 +168,37 @@ try {
   await visible(page.getByText("2 words · ~0m 1s",{exact:true}));
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth + 1));
   await page.screenshot({path:artifacts+"/mobile-editor.png",fullPage:true});
+  await page.getByRole("button",{name:"Import MD / ZIP"}).click();
+  const storyFile=page.getByLabel("Choose story file");
+  const pixel=await page.evaluate(()=>{const c=document.createElement("canvas");c.width=80;c.height=80;return c.toDataURL("image/png").split(",")[1]});
+  await storyFile.setInputFiles({name:"story.zip",mimeType:"application/zip",buffer:Buffer.from(zipSync({
+    "story.md":strToU8("# Preview episode\n![Hero](hero.png)"),
+    "hero.png":Buffer.from(pixel,"base64")
+  }))});
+  await page.getByRole("button",{name:"Review details"}).click();
+  await visible(page.locator('input[value="Preview episode"]'));
+  await page.screenshot({path:artifacts+"/story-preview.png"});
+  await page.getByRole("button",{name:"Zoom hero.png"}).click();
+  await visible(page.getByRole("dialog",{name:"Reference image"}));
+  await page.keyboard.press("Escape");
+  await visible(page.getByRole("dialog",{name:"Import story"}));
+  const downloadLink=page.getByRole("link",{name:"Download hero.png"});
+  await visible(downloadLink);
+  assert.equal(await downloadLink.getAttribute("download"),"hero.webp");
+  const [webp]=await Promise.all([page.waitForEvent("download"),downloadLink.click({timeout:5000})]);
+  assert.equal(webp.suggestedFilename(),"hero.webp");
+  const stream=await webp.createReadStream();
+  const chunks=[];
+  for await(const chunk of stream)chunks.push(chunk);
+  const saved=Buffer.concat(chunks);
+  assert.ok(saved.length<1000000&&saved.toString("ascii",8,12)==="WEBP");
+  await page.getByRole("button",{name:"Back",exact:true}).click();
+  await page.getByLabel("Or paste Markdown").fill("# Markdown preview");
+  await page.getByRole("button",{name:"Preview on device"}).click();
+  await page.getByRole("button",{name:"Review details"}).click();
+  await visible(page.locator('input[value="Markdown preview"]'));
+  await page.keyboard.press("Escape");
+  await visible(page.getByLabel(/Full Narration Script/));
   await page.getByRole("button",{name:"Next: Scenes"}).click();
   await visible(page.getByRole("region",{name:"Scenes editor"}));
   await page.getByRole("button",{name:"Next: YouTube"}).click();
@@ -186,6 +218,12 @@ try {
   await visible(page.getByRole("link").filter({hasText:title}).first());
   assert.equal(await page.getByText("Channel Score",{exact:true}).count(),0);
   await page.setViewportSize({width:360,height:800});
+  await page.waitForFunction(()=> {
+    const main=document.querySelector("main");
+    return window.innerWidth===360 && main && main.scrollWidth<=main.clientWidth+1;
+  },null,{timeout:3000}).catch(async()=>{
+    console.log("Queue overflow",await page.locator("main *").evaluateAll(nodes=>nodes.filter(el=>el.getBoundingClientRect().right>361).slice(0,8).map(el=>[el.tagName,el.className,el.getBoundingClientRect().right])));
+  });
   assert.ok(await page.locator("main").evaluate(el=>el.scrollWidth<=el.clientWidth+1),"Queue overflow");
   await page.screenshot({path:artifacts+"/youtube-queue.png",fullPage:true});
   await page.setViewportSize({width:1440,height:900});
@@ -292,6 +330,13 @@ try {
   await page.getByText("Drafts",{exact:true}).click();
   await page.getByRole("button",{name:/Keep my original/}).click();
   assert.equal(await storyTitle.inputValue(),"Keep my original");
+  await page.getByRole("button",{name:"Import MD / ZIP"}).click();
+  await page.getByLabel("Or paste Markdown").fill("# Saved preview");
+  await page.getByRole("button",{name:"Preview on device"}).click();
+  await page.getByRole("button",{name:"Review details"}).click();
+  await page.getByRole("button",{name:"Save story text"}).click();
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll("input")).some(i=>i.value==="Saved preview"));
+  assert.equal(await storyTitle.inputValue(),"Saved preview");
   await go("/settings");
   await page.getByRole("button",{name:"Sign Out",exact:true}).click();
   await visible(page.getByRole("button",{name:"Sign In as Yuvraj"}));

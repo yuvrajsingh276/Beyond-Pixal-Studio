@@ -1,5 +1,6 @@
 "use client";
 
+import { StoryPreview } from "./StoryPreview";
 import { StudioImage } from "@/components/StudioImage";
 
 import React, { useEffect, useMemo, useState } from "react";
@@ -788,6 +789,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                   const created = newDraft(code, defaultOwner);
                   setBlueprints((prev) => [created, ...prev]);
                   setSelectedBpId(created.id);
+                  setScheduledToast(null);
                   setSection("Concept");
                 }}
                 className={secondaryBtnClass + " justify-center min-h-[44px] px-4 text-xs sm:text-sm whitespace-nowrap"}
@@ -800,12 +802,13 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
               <button
                 onClick={() => {
                   setParsedPreview(null);
+                  setRawMd("");
                   setImportOpen(true);
                 }}
                 className={secondaryBtnClass}
               >
                 <Upload className="h-4 w-4 shrink-0" />
-                Import Markdown
+                Import MD / ZIP
               </button>
             )}
           </div>
@@ -1391,86 +1394,28 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
       {/* Markdown Import & Preview Modal */}
       <Modal
         open={importOpen}
-        onClose={() => setImportOpen(false)}
-        title="Import Markdown Story (ChatGPT / .md)"
+        onClose={() => {if(!mdExtracting)setImportOpen(false)}}
+        title="Import story"
         maxWidth="max-w-3xl"
       >
-        <div className="space-y-4">
-          {!parsedPreview ? (
-            <>
-              <p className="text-xs text-[var(--text-muted)]">
-                Choose a `.md` / `.txt` file from your device or paste a Markdown story below.
-              </p>
-              <label className={secondaryBtnClass + " w-full cursor-pointer justify-center text-xs"}>
-                <Upload className="h-4 w-4" />
-                Choose .md File from Device
-                <input
-                  type="file"
-                  accept=".md,.markdown,.txt,text/markdown,text/plain"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      const text = String(reader.result ?? "");
-                      setRawMd(text);
-                      extractMarkdownStory(text);
-                    };
-                    reader.readAsText(f);
-                  }}
-                />
-              </label>
-              {mdExtracting && (
-                <div className="flex items-center gap-2 rounded-xl border border-[#2563EB]/35 bg-[#2563EB]/10 px-3.5 py-2.5 text-xs font-semibold text-[#2563EB] dark:text-[#93C5FD]">
-                  <Sparkles className="h-4 w-4 animate-spin" />
-                  Extracting story, scenes, narration &amp; YouTube details with Gemini AI...
-                </div>
-              )}
-              <textarea
-                rows={10}
-                className={inputClass + " min-h-[220px] font-mono text-xs"}
-                placeholder={"# Title\n## Story Overview\n- **Format:** Long-form\n### Part 1: Hook\n#### Scene 1: Opening\n- **Narration:** ..."}
-                value={rawMd}
-                onChange={(e) => setRawMd(e.target.value)}
-              />
-              <div className="flex justify-end gap-2">
-                <button
-                  onClick={() => setImportOpen(false)}
-                  disabled={mdExtracting}
-                  className={secondaryBtnClass}
-                >
-                  Cancel
-                </button>
-                <button
-                  disabled={mdExtracting || !rawMd.trim()}
-                  onClick={() => extractMarkdownStory(rawMd)}
-                  className={primaryBtnClass}
-                >
-                  <Sparkles className="h-4 w-4" />
-                  {mdExtracting ? "Extracting..." : "Extract with AI & Preview"}
-                </button>
-              </div>
-            </>
-          ) : (
+        <StoryPreview raw={rawMd} setRaw={setRawMd} preview={parsedPreview}
+          local={text=>{
+            const code="BP-"+String(blueprints.length+1).padStart(3,"0");
+            setParsedPreview(parseBlueprintMarkdown(text.trim(),code));
+            setMdExtractSource("local");
+          }}
+          ai={()=>void extractMarkdownStory(rawMd)} busy={mdExtracting}>
+          {parsedPreview && (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#16A34A]/35 bg-[#16A34A]/10 p-3 text-xs text-[#16A34A] dark:text-emerald-300">
-                <span>
-                  Extracted <strong>{parsedPreview.parts.length} Part(s)</strong> and{" "}
-                  <strong>
-                    {parsedPreview.parts.reduce((a, p) => a + p.scenes.length, 0)} Scene(s)
-                  </strong>
-                  .
-                </span>
-                <span className="rounded-full bg-[#16A34A]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
-                  {mdExtractSource === "gemini" ? "Gemini AI Extracted" : "Local MD Parsed"}
-                </span>
-              </div>
+              <p className="text-xs font-medium text-[var(--text-muted)]">
+                {mdExtractSource === "gemini" ? "AI preview" : "On-device preview"} · {channelLabel}
+              </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className={labelClass}>Parsed Title</label>
+                  <label htmlFor="import-title" className={labelClass}>Story title</label>
                   <input
                     className={inputClass}
+                    id="import-title"
                     value={parsedPreview.title}
                     onChange={(e) =>
                       setParsedPreview({ ...parsedPreview, title: e.target.value })
@@ -1478,8 +1423,9 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                   />
                 </div>
                 <div>
-                  <label className={labelClass}>Format</label>
+                  <label htmlFor="import-format" className={labelClass}>Format</label>
                   <select
+                    id="import-format"
                     className={inputClass}
                     value={parsedPreview.format}
                     onChange={(e) =>
@@ -1494,7 +1440,11 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                   </select>
                 </div>
               </div>
-              <div className="flex justify-end gap-2">
+              <details className="rounded-xl border border-[var(--border-card)] p-3 text-sm">
+                <summary className="cursor-pointer">Review story text</summary>
+                <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words font-sans">{rawMd}</pre>
+              </details>
+              <div className="flex flex-wrap justify-end gap-2">
                 <button
                   onClick={() => setParsedPreview(null)}
                   className={secondaryBtnClass}
@@ -1506,18 +1456,20 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                     const tagged = { ...parsedPreview, createdBy: channelOwner };
                     setBlueprints((prev) => [edited(tagged), ...prev]);
                     setSelectedBpId(tagged.id);
+                    setScheduledToast(null);
+                    setSection("Concept");
                     setImportOpen(false);
                     setRawMd("");
                     setParsedPreview(null);
                   }}
                   className={primaryBtnClass}
                 >
-                  Save Imported Story
+                  Save story text
                 </button>
               </div>
             </div>
           )}
-        </div>
+        </StoryPreview>
       </Modal>
 
       {/* AI Story Generator Modal */}
