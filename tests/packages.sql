@@ -21,7 +21,7 @@ exception when others then if sqlerrm <> 'Missing file' then raise; end if; end;
 assert (select count(*) from production_revisions)=1;
 assert (select count(*) from production_shots)=1;
 assert not has_table_privilege('authenticated','production_assets','select');
-assert not has_function_privilege('anon','public.commit_production(text,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb)','execute');
+assert not has_function_privilege('anon','public.commit_production(text,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,bigint)','execute');
 perform commit_production('Advit',d||'{"notes":"new"}'::jsonb,2,s,s,'[]',s,s);
 assert (select count(*) from production_designs)=1;
 end $$;

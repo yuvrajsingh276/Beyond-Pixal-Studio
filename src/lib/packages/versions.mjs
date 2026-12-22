@@ -14,7 +14,7 @@ export function library(rows,project){
   }
   return catalog;
 }
-function rename(doc,from,to){
+export function rename(doc,from,to){
   check(idPattern.test(to)&&!doc.characters.some(c=>c.character_id===to),"Choose a unique new character ID");
   const walk=v=>{
     if(!v||typeof v!=="object")return;

@@ -1,4 +1,5 @@
 "use client";
+import {NewStory} from "@/components/cast/NewStory";
 
 import React, { useEffect, useMemo, useState } from "react";
 import {displayDate} from "@/lib/displayDate";
@@ -221,11 +222,7 @@ export default function DashboardPage() {
         subtitle="Select a date to schedule a video or view its stories."
         actions={
           <div className="flex flex-wrap w-full gap-2">
-            <Link href="/stories" className={primaryBtnClass}>
-              <Plus className="h-4 w-4" />
-              New Story
-            </Link>
-          <Link href="/import-story" className={secondaryBtnClass}>Import Story</Link>
+            <NewStory/>
             <Link href="/completed" className={secondaryBtnClass}>
               <CheckCircle2 className="h-4 w-4 text-[#16A34A]" />
               Completed Videos ({completedCount})

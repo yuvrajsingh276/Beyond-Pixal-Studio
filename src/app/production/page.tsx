@@ -1,4 +1,5 @@
 "use client";
+import {NewStory} from "@/components/cast/NewStory";
 
 import { useMemo, useState } from "react";
 import {StoryCover,useStoryCovers} from "@/components/StoryCover";
@@ -143,8 +144,7 @@ export default function ProductionWorkspacePage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Production Workspace" subtitle="Plan, assign and review videos." actions={<div className="flex flex-wrap gap-2">
-        <Link href="/stories" className={primaryBtnClass}><Plus className="h-4 w-4"/>New Story</Link>
-          <Link href="/import-story" className={secondaryBtnClass}>Import Story</Link>
+        <NewStory/>
         <Link className={secondaryBtnClass} href="/completed">Completed ({visible.length-active})</Link>
       </div>}/>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

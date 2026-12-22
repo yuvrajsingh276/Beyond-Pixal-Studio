@@ -37,6 +37,9 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Write a story & auto-schedule to next open date",
   },
   {
+    id: "characters", label: "Character Library", shortLabel: "Characters", href: "/characters", group: "Workspace", description: "Channel characters and references",
+  },
+  {
     id: "production",
     label: "Production Workspace",
     shortLabel: "Production",
@@ -67,6 +70,9 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/youtube-analysis",
     group: "Workspace",
     description: "YouTube SEO analyzer, tag optimizer & direct channel sync",
+  },
+  {
+    id: "storage", label: "Storage", shortLabel: "Storage", href: "/storage", group: "Workspace", description: "Image storage and capacity",
   },
   {
     id: "settings",

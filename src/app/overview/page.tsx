@@ -1,4 +1,5 @@
 "use client";
+import {NewStory} from "@/components/cast/NewStory";
 
 import React, { useEffect, useMemo, useState } from "react";
 import {StoryCover,useStoryCovers} from "@/components/StoryCover";
@@ -190,11 +191,7 @@ export default function OverviewPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/stories" className={primaryBtnClass}>
-            <Plus className="h-4 w-4" />
-            New Story
-          </Link>
-          <Link href="/import-story" className={secondaryBtnClass}>Import Story</Link>
+          <NewStory/>
           <Link href="/" className={secondaryBtnClass}>
             Open Calendar
           </Link>

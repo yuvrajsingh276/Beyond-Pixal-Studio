@@ -3,10 +3,12 @@ import Link from "next/link";
 import {useCallback,useEffect,useMemo,useState} from "react";
 import {UploadCloud,ChevronRight} from "lucide-react";
 import {useStudio} from "@/context/StudioContext";
-import {Card,PageHeader,inputClass as input,primaryBtnClass as primary,secondaryBtnClass as btn} from "@/components/ui/StudioUI";
-import {categories,markdown,modes,normalize,text,isOT,check} from "@/lib/packages/core.mjs";
+import {Modal,Card,PageHeader,inputClass as input,primaryBtnClass as primary,secondaryBtnClass as btn} from "@/components/ui/StudioUI";
+import {markdown,modes,normalize,text,isOT,check} from "@/lib/packages/core.mjs";
 import {assign,attach,infer,pack,readFiles,maxFile} from "@/lib/packages/archive.mjs";
-import {prepare,library} from "@/lib/packages/versions.mjs";
+import {groupDesigns} from "@/lib/packages/gallery.mjs";
+import {accept,optimize,compress} from "@/lib/packages/images.mjs";
+import {rename,prepare} from "@/lib/packages/versions.mjs";
 import {load,save,bytes,draft} from "@/lib/packages/client.mjs";
 import {example,template,character,prompt} from "@/lib/packages/sample.mjs";
 import {download,Thumb,Viewer} from "./Viewer";
@@ -35,6 +37,9 @@ export default function Page(){
 }
 function Workspace({owner}){
   const [db,setDb]=useState(null),[work,setWork]=useState(null),[source,setSource]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(""),[notice,setNotice]=useState(""),[file,setFile]=useState(null),[editor,setEditor]=useState(null),[selected,setSelected]=useState(0),[resume,setResume]=useState(null),[retry,setRetry]=useState(false);
+  const [missing,setMissing]=useState([]),[format,setFormat]=useState(""),[approved,setApproved]=useState(false),[decision,setDecision]=useState(""),[schedule,setSchedule]=useState(false);
+  const designs=db?.designs;
+  const channel=useMemo(()=>groupDesigns(designs||[]),[designs]);
   const rows=db?.rows,record=rows?.[selected],raw=work?.doc,choices=work?.choices,blobs=work?.blobs;
   useEffect(()=>{
     let dead=false;
@@ -42,6 +47,7 @@ function Workspace({owner}){
       if(dead)return;
       setDb(data);
       const params=new URLSearchParams(location.search),id=params.get("report");
+      setFormat(params.get("format")||"");
       const index=data.rows.findIndex(r=>r.story_key===params.get("story"));
       if(index>=0)setSelected(index);
       if(id){const n=data.rows.findIndex(r=>r.doc.project_id+"/"+r.revision===id);if(n>=0){setSelected(n);setNotice("Import complete · Revision "+data.rows[n].revision+" saved. View import report below.")}}
@@ -56,8 +62,8 @@ function Workspace({owner}){
   },[work,source,owner]);
   const preview=useMemo(()=>{
     if(!raw)return null;
-    try{return prepare(raw,rows,choices,[...blobs.keys()],owner)}catch(e){return {error:e.message}}
-  },[raw,rows,choices,blobs,owner]);
+    try{return prepare(raw,rows,choices,[...blobs.keys()],owner,designs)}catch(e){return {error:e.message}}
+  },[raw,rows,choices,blobs,owner,designs]);
   const doc=preview?.doc||(!work&&record?.doc);
   const get=useCallback(async a=>blobs?.get(a.sha256)||bytes(owner,db?.local,doc?.project_id,a),[owner,db,doc,blobs]);
   async function run(fn,label="Reading…"){
@@ -68,11 +74,29 @@ function Workspace({owner}){
     const b=await get(a);check(b,"Attach this file first.");
     setFile({a,b,url:a.type.startsWith("image/")?URL.createObjectURL(new Blob([b],{type:a.type})):""});
   },"Opening…")}
-  function begin(data){
+  async function begin(sourceData){
+    const data=await optimize(sourceData);
     const {doc}=normalize(data.doc);
     doc.assets=assign(doc);
     if(isOT(doc)&&doc.enable_video_ai===true)doc.enable_video_ai=false;
-    setWork({...data,doc,choices:{},reset:false});setRetry(false);setEditor(null);setResume(null);window.scrollTo(0,0);
+    const matched={};
+    for(const c of doc.characters){
+      if(channel.has(c.character_id))continue;
+      const same=[...channel.values()].filter(([v])=>!v.archived&&v.character.name.toLowerCase()===c.name.toLowerCase());
+      if(same.length===1&&!doc.characters.some(x=>x.character_id===same[0][0].character.character_id)){
+        const key=same[0][0].character.character_id;
+        rename(doc,c.character_id,key);
+      }
+    }
+    const review=prepare(doc,rows,matched,[...data.blobs.keys()],owner,designs);
+    const gaps=[];
+    if(!doc.synopsis&&!doc.overview)gaps.push("Story overview");
+    if(!doc.scenes.length)gaps.push("Scenes");
+    if(!doc.characters.length)gaps.push("Characters");
+    for(const c of doc.characters)if(!doc.assets.some(a=>a.target===c.character_id)&&!channel.get(c.character_id)?.[0].assets.length)gaps.push(c.name+" reference");
+    gaps.push(...review.missing);
+    setMissing(gaps);setApproved(false);setDecision("");setSchedule(!!doc.upload_date);
+    setWork({...data,doc,choices:matched,reset:false});setRetry(false);setEditor(null);setResume(null);window.scrollTo(0,0);
   }
   function openFiles(files,paste=""){run(async()=>begin(await readFiles(files,paste)))}
   function patch(change){setWork({...work,doc:{...raw,...change}})}
@@ -86,9 +110,23 @@ function Workspace({owner}){
         const matches=assets.filter(a=>a.path.split("/").pop()===f.name&&!a.sha256);
         const a=index!=null?assets[index]:matches.length===1?matches[0]:infer(f.name);
         if(!assets.includes(a)){check(!assets.some(v=>v.path===a.path),"Use Replace or rename "+a.path);assets.push(a)}
-        await attach(a,new Uint8Array(await f.arrayBuffer()),next);
+        const output=await compress(f.name,new Uint8Array(await f.arrayBuffer()));
+        const old=a.path;
+        if(!/\.webp$/i.test(old))a.path=old.replace(/\.[^.]+$/,".webp");
+        if(!a.target&&raw.characters.length===1)a.target=raw.characters[0].character_id;
+        await attach(a,output,next);
+        if(old!==a.path)a.source_path=old;
       }
-      setWork({...work,blobs:next,doc:{...raw,assets}});
+      const copy=structuredClone(raw);
+      for(const a of assets)if(a.source_path){
+        const change=value=>{
+          if(typeof value==="string")return value.replaceAll(a.source_path,a.path);
+          if(value&&typeof value==="object")for(const key of Object.keys(value))value[key]=change(value[key]);
+          return value;
+        };
+        change(copy);delete a.source_path;
+      }
+      setWork({...work,blobs:next,doc:{...copy,assets}});
     });
   }
   function confirm(){run(async()=>{
@@ -99,9 +137,23 @@ function Workspace({owner}){
   },"Saving…")}
   const targets=raw?[...raw.characters.map(c=>c.character_id),...raw.environments.map(e=>e.environment_id||e.id),...raw.props.map(p=>p.prop_id||p.id),...raw.scenes.flatMap(s=>[s.scene_id,...s.shots.map(q=>q.shot_id)])].filter(Boolean):[];
   const thumb=doc?.assets.find(a=>a.category==="Thumbnail")||doc?.assets.find(a=>a.type?.startsWith("image/"));
-  const catalog=doc?library(rows,doc.project_id):null;
+
+  const newNames=doc?.characters.filter(c=>!channel.has(c.character_id)).map(c=>c.name)||[];
+  function link(from,to){
+    if(!to)return;
+    const copy=structuredClone(raw);
+    rename(copy,from,to);
+    copy.characters=copy.characters.map(c=>c.character_id===to?{character_id:to,name:channel.get(to)[0].character.name}:c);
+    setWork({...work,doc:copy,choices:{...choices,[to]:{action:"reuse"}}});
+  }
   return <div className="space-y-4 [overflow-wrap:anywhere]">
     <PageHeader title={work?"Import Preview":"Import Story"} subtitle={owner+" · "+(!db?"Checking storage…":db.local?"This device only · Cloud unavailable":"Private cloud · Drafts saved on this device")} actions={<Link href="/production" className={btn}>Production <ChevronRight size={16}/></Link>}/>
+    <Modal open={!!missing.length} title="Missing information" onClose={()=>setMissing([])}>
+      <p>You can import this story without these details.</p>
+      <ul className="my-3 list-inside list-disc break-words">{missing.map((v,i)=><li key={i}>{v}</li>)}</ul>
+      <div className={row}><button className={primary} onClick={()=>{setMissing([]);if(!preview?.missing?.length)setEditor(JSON.stringify(raw,null,2));else requestAnimationFrame(()=>document.getElementById("mapping")?.scrollIntoView())}}>Add now</button>
+      <button className={btn} onClick={()=>{if(preview?.missing?.length)patch({deferReferences:true});setMissing([])}}>Add later</button></div>
+    </Modal>
     {error&&<p role="alert" className="rounded-xl bg-red-500/10 p-4 text-red-600">{error} {!db&&<button onClick={()=>location.reload()}>Retry</button>}</p>}
     {notice&&<p role="status" className="rounded-xl bg-emerald-500/10 p-3">{notice}</p>}
     {busy&&<div role="status" className="sticky top-20 z-20 rounded-xl bg-blue-700 p-3 text-white">{busy}<progress className="block w-full"/></div>}
@@ -110,9 +162,9 @@ function Workspace({owner}){
         {resume&&<button className={btn} onClick={()=>{setWork(resume.work);setSource(resume.source);setResume(null)}}>Resume saved draft</button>}
         <Card className="p-4 sm:p-5 space-y-4">
           <label className="relative flex min-h-44 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-blue-500/40 bg-blue-500/5 p-4 text-center focus-within:ring-2 focus-within:ring-blue-500" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();openFiles([...e.dataTransfer.files],source)}}>
-            <UploadCloud size={30} className="text-blue-500"/><strong>Choose files or drop a package</strong>
+            <UploadCloud size={30} className="text-blue-500"/><strong>{format==="zip"?"Choose a ZIP package":format==="md"?"Choose Markdown and images":"Choose files or drop a package"}</strong>
             <span className={muted}>ZIP, Markdown or JSON with references<br/>24 MB per file · 64 MB total</span>
-            <input aria-label="Choose story files" className="absolute inset-0 w-full cursor-pointer opacity-0" type="file" multiple onChange={e=>{if(e.target.files.length)openFiles([...e.target.files],source);e.target.value=""}}/>
+            <input aria-label="Choose story files" accept={format==="zip"?".zip,application/zip":".md,.json,.zip,image/png,image/jpeg,image/webp"} className="absolute inset-0 w-full cursor-pointer opacity-0" type="file" multiple onChange={e=>{if(e.target.files.length)openFiles([...e.target.files],source);e.target.value=""}}/>
           </label>
           <details><summary className="cursor-pointer py-2 font-semibold">Paste Markdown or JSON</summary>
             <textarea aria-label="Story source" className={input+" min-h-44 font-mono"} value={source} onChange={e=>setSource(e.target.value)} placeholder="---&#10;schema_version: &quot;1.0&quot;"/>
@@ -133,12 +185,13 @@ function Workspace({owner}){
           <label className="block">Story title<input className={input} value={raw.title} onChange={e=>patch({title:e.target.value})}/></label>
           <div className="grid gap-3 sm:grid-cols-2">
             <label>Production mode<select className={input} value={raw.mode} onChange={e=>patch({mode:e.target.value})}>{modes.map(m=><option key={m} disabled={isOT(raw)&&!raw.enable_video_ai&&m===modes[2]}>{m}</option>)}</select></label>
-            <label>Upload date (optional)<input type="date" className={input} value={raw.upload_date||""} onChange={e=>patch({upload_date:e.target.value||undefined})}/></label>
+            <label>Save as<select className={input} value={schedule?"schedule":"draft"} onChange={e=>{const yes=e.target.value==="schedule";setSchedule(yes);patch({saveAsDraft:!yes,upload_date:yes?raw.upload_date:undefined})}}><option value="draft">Draft</option><option value="schedule">Schedule</option></select></label>
+            {schedule&&<label>Upload date<input required type="date" className={input} value={raw.upload_date||""} onChange={e=>patch({upload_date:e.target.value||undefined,saveAsDraft:false})}/></label>}
           </div>
           {isOT(raw)&&<label className="block"><input type="checkbox" checked={!!raw.enable_video_ai} onChange={e=>patch({enable_video_ai:e.target.checked||undefined})}/> Enable generative video for this episode</label>}
           {editor===null?<button className={btn} onClick={()=>setEditor(JSON.stringify(raw,null,2))}>Edit all fields</button>:<>
             <textarea className={input+" min-h-72 font-mono text-xs"} aria-label="Structured story JSON" value={editor} onChange={e=>setEditor(e.target.value)}/>
-            <button className={btn} onClick={()=>run(async()=>{const {doc}=normalize(JSON.parse(editor));doc.assets=assign(doc);setWork({...work,doc,choices:{}});setEditor(null)})}>Apply edits</button>
+            <button className={btn} onClick={()=>run(async()=>{const {doc}=normalize(JSON.parse(editor));doc.assets=assign(doc);setWork({...work,doc,choices:{}});setApproved(false);setSchedule(!!doc.upload_date);setEditor(null)})}>Apply edits</button>
             <button className={btn} onClick={()=>setEditor(null)}>Discard edits</button></>}
         </Card>
         {preview.error&&<p role="alert">{preview.error}</p>}
@@ -152,39 +205,45 @@ function Workspace({owner}){
       </Card>}
       {work&&<>
         {raw.characters.map(c=>{
-          const k=c.character_id,v=library(rows,raw.project_id).get(k),ch=choices[k]||{};
-          return <Panel key={k} title={k+(v?" · Existing character":" · New character")} open={!!v}>
+          const k=c.character_id,v=channel.get(k),ch=choices[k]||{};
+          return <Panel key={k} title={c.name+(v?" · Existing character":" · New character")} open={!!v}>
+            {!v&&<select aria-label={"Use existing for "+c.name} className={input} value="" onChange={e=>link(k,e.target.value)}>
+              <option value="">Add as new or choose existing</option>{[...channel].filter(([id,items])=>!items[0].archived&&!raw.characters.some(ch=>ch.character_id===id)).map(([id,items])=><option key={id} value={id}>{items[0].character.name}</option>)}</select>}
             {v&&<><select aria-label={"Design action "+k} className={input} value={ch.action||""} onChange={e=>choice(k,{action:e.target.value})}>
-              <option value="">Match by ID</option><option value="reuse">Use existing character</option><option value="update">Update existing character</option><option value="version">Create new version</option><option value="separate">Create separate character</option>
+              <option value="">Match by ID</option><option value="reuse">Use existing character</option><option value="update">Update all linked stories</option><option value="version">Keep previous stories unchanged</option><option value="separate">Create separate character</option>
             </select>
             {ch.action==="separate"?<input className={input} placeholder="New character ID" value={ch.id||""} onChange={e=>choice(k,{id:e.target.value})}/>:<select aria-label={"Version "+k} className={input} value={ch.version||c.version||v[0].character.version} onChange={e=>choice(k,{version:+e.target.value,action:ch.action||"reuse"})}>{v.map(({character:x})=><option key={x.version} value={x.version}>v{x.version} · {x.locked?"Locked":x.approved?"Approved":"Draft"}</option>)}</select>}</>}
             {(!v||["update","version","separate"].includes(ch.action))&&<label className="block"><input type="checkbox" checked={!!ch.lock} onChange={e=>choice(k,{lock:e.target.checked})}/> Approve and lock design</label>}
           </Panel>;
         })}
+        {!!newNames.length&&<label className="block rounded-xl bg-blue-500/10 p-3"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/> Add to Character Library · {newNames.join(", ")}</label>}
+        <div id="mapping"/>
         <Panel title={"Edit mapping · "+raw.assets.length+" files"} open={!!preview.missing?.length}>
           {raw.assets.map((a,i)=><div key={a.path} className="space-y-2 border-t border-slate-500/20 pt-3">
             <strong>{a.path}</strong>
             <div className="grid gap-2 sm:grid-cols-2">
               <select className={input} aria-label={"Target "+a.path} value={a.target||""} onChange={e=>updateAsset(i,{target:e.target.value,character_id:undefined,shot_id:undefined,scene_id:undefined,environment_id:undefined})}>
                 <option value="">Episode</option>{targets.map(k=><option key={k}>{k}</option>)}</select>
-              <select className={input} aria-label={"Category "+a.path} value={a.category} onChange={e=>updateAsset(i,{category:e.target.value})}>{categories.map(k=><option key={k}>{k}</option>)}</select>
             </div>
-            <label className="block text-sm">{preview.missing?.includes(a.path)?"Missing · Attach file":"Replace file"}<input className="block w-full py-2" type="file" onChange={e=>{if(e.target.files.length)add([...e.target.files],i);e.target.value=""}}/></label>
+            <label className="block text-sm">{preview.missing?.includes(a.path)?"Missing · Attach file":"Replace file"}<input className="block w-full py-2" type="file" accept={accept} onChange={e=>{if(e.target.files.length)add([...e.target.files],i);e.target.value=""}}/></label>
           </div>)}
-          <label className="block font-semibold">Add references<input className="block w-full py-2 text-sm" type="file" multiple onChange={e=>{add([...e.target.files]);e.target.value=""}}/></label>
+          <label className="block font-semibold">Add references<input accept={accept} className="block w-full py-2 text-sm" type="file" multiple onChange={e=>{add([...e.target.files]);e.target.value=""}}/></label>
         </Panel>
         {preview.prior&&<Panel title={"Changes since v"+preview.prior.revision+" · "+(preview.differences.join(", ")||"No changes")} open>
+          <div className={row}><button className={decision==="update"?primary:btn} onClick={()=>setDecision("update")}>Update existing story</button>
+          <button className={btn} onClick={()=>{patch({story_id:raw.story_id.slice(0,46)+"-"+crypto.randomUUID().slice(0,8)});setDecision("copy")}}>Create new story</button></div>
           {preview.differences.map(k=><Panel key={k} title={k}><Json value={{before:preview.prior.doc[k],after:doc[k]}}/></Panel>)}
           <label><input type="checkbox" checked={work.reset} onChange={e=>setWork({...work,reset:e.target.checked})}/> Reset existing production progress and replace editor data</label>
         </Panel>}
         {doc&&<Card className="p-4 sm:p-5 space-y-2">
+          {!!preview.missing.length&&<label className="block"><input type="checkbox" checked={!!raw.deferReferences} onChange={e=>patch({deferReferences:e.target.checked})}/> Attach missing images later</label>}
           <strong>{preview.tasks.length} planned tasks · {preview.missing.length} missing · {preview.duplicates.length} duplicate files</strong>
           {preview.warnings.map((v,i)=><p key={i} className={muted}>{v}</p>)}
           {preview.duplicates.length>0&&<p>Reusing file data for {preview.duplicates.join(", ")}</p>}
           {preview.issues.map(v=><p key={v} role="alert" className="font-semibold text-red-600">{v}</p>)}
         </Card>}
         <div className={row}>
-          <button className={primary} disabled={!!preview.error||!!preview.issues?.length||editor!==null} onClick={confirm}>{retry?"Retry failed uploads":"Confirm Import"}</button>
+          <button className={primary} disabled={(!!newNames.length&&!approved)||(schedule&&!raw.upload_date)||(!!preview.prior&&decision!=="update")||!!preview.error||!!preview.issues?.length||editor!==null} onClick={confirm}>{retry?"Retry failed uploads":"Confirm Import"}</button>
           <button className={btn} onClick={()=>{setWork(null);setSource("");setError("");setRetry(false);draft(owner,null).catch(()=>{})}}>Cancel Import</button>
         </div>
       </>}
@@ -203,8 +262,8 @@ function Workspace({owner}){
         </Panel>
       </>}
       {doc&&<>
-        <Panel title={work?"Episode characters":"Character library · "+doc.project_id} open>
-          <div className={grid}>{(work?doc.characters.map(c=>[c.character_id,[{character:c,assets:doc.assets.filter(a=>a.target===c.character_id)}]]):[...catalog]).map(([id,versions])=><div className="min-w-0 space-y-2" key={id}>
+        <Panel title="Episode characters" open>
+          <div className={grid}>{(doc.characters.map(c=>[c.character_id,[{character:c,assets:doc.assets.filter(a=>a.target===c.character_id)}]])).map(([id,versions])=><div className="min-w-0 space-y-2" key={id}>
             <Thumb asset={versions[0].assets.find(a=>a.type?.startsWith("image/"))} get={get} show={show}/>
             <strong>{text(versions[0].character.name)||id}</strong>
             {versions.map(({character:c,assets})=><details key={c.version}><summary className="cursor-pointer py-2">v{c.version} {c.locked?"· Locked":""}</summary><Fields data={c}/>{assets.map(a=><button className="block py-2 text-left underline" key={a.path} onClick={()=>show(a)}>{a.category}</button>)}</details>)}
