@@ -15,7 +15,7 @@ export function Card({
   return (
     <div
       id={id}
-      className={`rounded-[20px] border border-[var(--border-card)] bg-[var(--bg-card)] shadow-sm transition-colors ${className}`}
+      className={`rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] shadow-[0_2px_6px_rgba(21,38,75,0.04)] transition-colors ${className}`}
     >
       {children}
     </div>
@@ -33,7 +33,7 @@ export function Badge({
 }) {
   const styles: Record<string, string> = {
     default:
-      "bg-slate-100 text-slate-700 border-slate-200 dark:bg-[#201E29] dark:text-[#8F8C9E] dark:border-[#2E2B3A]",
+      "bg-slate-100 text-slate-700 border-slate-200 dark:bg-[#201E29] dark:text-[var(--text-muted)] dark:border-[#2E2B3A]",
     blue: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-[#2563EB]/15 dark:text-[#93C5FD] dark:border-[#2563EB]/35",
     indigo:
       "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/35",
@@ -96,12 +96,12 @@ export function PageHeader({
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="font-heading text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
+          <h1 className="font-heading text-[26px] leading-tight font-bold tracking-[-0.035em] text-[var(--text-primary)] sm:text-3xl">
             {title}
           </h1>
           {badge}
         </div>
-        <p className="mt-1 text-sm text-[var(--text-muted)]">{subtitle}</p>
+        <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-muted)]">{subtitle}</p>
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -181,10 +181,10 @@ export function EmptyState({
 }
 
 export const inputClass =
-  "w-full min-h-[44px] rounded-xl border border-[var(--border-card)] bg-[var(--bg-page)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)]/60 transition focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20";
+  "w-full min-h-[44px] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)]/85 transition focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20";
 
 export const labelClass =
-  "mb-1.5 block text-xs font-semibold text-[var(--text-muted)]";
+  "mb-2 block text-[13px] font-semibold text-[var(--text-primary)]";
 
 export const primaryBtnClass = "gk-btn-primary";
 export const secondaryBtnClass = "gk-btn-secondary";

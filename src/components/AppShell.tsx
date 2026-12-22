@@ -192,13 +192,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         key={item.id}
                         href={item.href}
                         aria-current={active ? "page" : undefined}
-                        className={`flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-medium transition ${
+                        className={`flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition ${
                           active
-                            ? "bg-[#2563EB]/12 text-[#2563EB] dark:text-[#93C5FD] ring-1 ring-[#2563EB]/30"
+                            ? "bg-blue-50 text-blue-800 dark:bg-blue-500/15 dark:text-blue-200"
                             : "text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                         }`}
                       >
-                        <Icon className="h-4 w-4 shrink-0" />
+                        <Icon className="size-[18px] shrink-0" />
                         <span className="truncate">{item.label}</span>
                       </Link>
                     );
@@ -245,7 +245,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="font-heading truncate text-sm font-bold text-[var(--text-primary)]">
                 Beyond Pixels
               </div>
-              <div className="truncate text-[10px] font-medium text-[#2563EB] dark:text-[#93C5FD]">
+              <div className="truncate text-xs font-medium text-[#2563EB] dark:text-[#93C5FD]">
                 {activeNav.label}
               </div>
             </div>
@@ -311,11 +311,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           onClick={() => { setMobileMenuOpen(false); mobileToggleRef.current?.focus(); }}
                           className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium ${
                             active
-                              ? "bg-[#2563EB]/12 text-[#2563EB] dark:text-[#93C5FD]"
+                              ? "bg-blue-50 text-blue-800 dark:bg-blue-500/15 dark:text-blue-200"
                               : "text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                           }`}
                         >
-                          <Icon className="h-4 w-4 shrink-0" />
+                          <Icon className="size-[18px] shrink-0" />
                           <span>{item.label}</span>
                         </Link>
                       );
@@ -362,13 +362,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {/* Main Page Content (top-padded on mobile for fixed header) */}
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-22 pb-10 sm:px-6 lg:px-8 lg:pt-8">
-          <div role="status" aria-live="polite" className="mb-3 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-20 pb-10 sm:px-6 lg:px-8 lg:pt-8">
+          {(pathname!=="/stories" || storySyncStatus==="error" || storySyncStatus==="saving") && <div role="status" aria-live="polite" className="mb-3 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
             <HardDrive className="h-4 w-4" aria-hidden="true" />
             {storySyncStatus === "checking" ? "Checking cloud connection…" : storySyncStatus === "saving" ? "Saving calendar stories…" : storySyncStatus === "saved" ? "Calendar stories saved to cloud" : storySyncStatus === "error" ? "Calendar story sync failed. Changes may only be on this device." : "Calendar stories stored locally"}
             {storySyncStatus==="error" && <button type="button" onClick={retryStorySync} className="gk-btn-secondary">Retry sync</button>}
             {storySyncStatus === "error" && !supabaseConnected && <Link className="underline" href="/settings">Check connection settings</Link>}
-          </div>
+          </div>}
           {children}
         </main>
 

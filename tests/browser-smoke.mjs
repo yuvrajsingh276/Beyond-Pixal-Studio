@@ -51,6 +51,19 @@ try {
   }
   await visible(page.getByRole("link").filter({hasText:title}).first());
   await page.screenshot({path:artifacts+"/mobile-calendar.png",fullPage:true});
+  const filterBar = page.getByRole("group",{name:"Filter videos"});
+  for (const label of ["Shorts","Long-form","All videos"]) {
+    const filter = filterBar.getByRole("button",{name:label,exact:true});
+    await filter.click();
+    assert.equal(await filter.getAttribute("aria-pressed"),"true");
+    assert.ok((await filter.boundingBox()).height>=44);
+  }
+  await page.setViewportSize({width:360,height:800});
+  await page.evaluate(()=>document.documentElement.classList.add("dark"));
+  assert.ok(await page.locator("main").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await page.screenshot({path:artifacts+"/calendar-dark.png",fullPage:true});
+  await page.evaluate(()=>document.documentElement.classList.remove("dark"));
+  await page.setViewportSize({width:390,height:844});
   await go("/production");
   await heading("Production Workspace");
   await visible(page.getByRole("link",{name:title,exact:true}));
@@ -193,7 +206,7 @@ try {
   assert.equal(await page.getByLabel("Playlist",{exact:true}).inputValue(),"Studio playlist");
   await page.getByLabel("Production type").selectOption("AI Video");
   await storyTitle.fill("Test checkpoint");
-  await page.getByText(/^Story tools ·/).click();
+  await page.locator("summary").filter({hasText:"Story tools"}).click();
   await page.getByText("Version history & templates",{exact:true}).click();
   await page.getByRole("button",{name:"Save version",exact:true}).click();
   await page.getByRole("button",{name:"Save template",exact:true}).click();
@@ -205,11 +218,11 @@ try {
   await storyTitle.fill("Updated checkpoint");
   await page.getByRole("button",{name:"Restore as copy"}).click();
   assert.equal(await storyTitle.inputValue(),"Test checkpoint · Restored");
-  await page.getByText(/^Story tools ·/).click();
+  await page.locator("summary").filter({hasText:"Story tools"}).click();
   await page.getByText("Version history & templates",{exact:true}).click();
   await page.getByRole("button",{name:"Use template"}).click();
   assert.equal(await storyTitle.inputValue(),"Test checkpoint · Copy");
-  await page.getByText(/^Story tools ·/).click();
+  await page.locator("summary").filter({hasText:"Story tools"}).click();
   await page.getByText(/^Team comments/).click();
   await page.getByLabel("Team comment",{exact:true}).fill("Check the intro");
   await page.getByRole("button",{name:"Add comment"}).click();

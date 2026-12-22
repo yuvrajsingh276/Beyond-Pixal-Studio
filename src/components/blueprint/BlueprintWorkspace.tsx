@@ -750,13 +750,13 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
     });
   };
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Top Header */}
       <PageHeader
         title="New Story"
         subtitle={`${channelLabel} · ${activeBp.code}`}
         actions={
-          <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+          <div className="story-actions grid grid-cols-2 gap-2 w-full sm:flex sm:w-auto sm:flex-wrap sm:items-center">
             {canEdit && (
               <button
                 onClick={() => {
@@ -764,7 +764,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                   setAiFormat(activeBp.format);
                   setAiModalOpen(true);
                 }}
-                className="col-span-2 sm:col-span-1 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#3924A5] to-[#2769E8] px-5 text-xs sm:text-sm font-semibold text-white shadow-lg shadow-[#3924A5]/25 transition hover:brightness-110 whitespace-nowrap"
+                className="col-span-2 sm:col-span-1 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#3924A5] to-[#2769E8] px-5 text-sm font-semibold text-white shadow-sm transition hover:brightness-110 whitespace-nowrap"
               >
                 <Sparkles className="h-4 w-4 shrink-0" />
                 AI Story Writer
@@ -792,7 +792,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                   setParsedPreview(null);
                   setImportOpen(true);
                 }}
-                className="min-h-11 px-2 text-xs font-medium underline underline-offset-4"
+                className={secondaryBtnClass}
               >
                 <Upload className="h-4 w-4 shrink-0" />
                 Import Markdown
@@ -802,7 +802,8 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
         }
       />
 
-      <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-muted)]">
+      <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
+        <span aria-hidden="true" className={`size-2 rounded-full ${blueprintSaveStatus==="error"?"bg-rose-500":blueprintSaveStatus==="saved"?"bg-emerald-600":blueprintSaveStatus==="saving"?"bg-blue-500":"bg-slate-400"}`}/>
         {blueprintSaveStatus === "loading" ? "Loading cloud drafts…" : blueprintSaveStatus === "saving" ? "Saving story…" : blueprintSaveStatus === "saved" ? "Story saved to cloud" : blueprintSaveStatus === "error" ? supabaseConnected && !blueprintsCloudHydrated ? "Could not load cloud drafts. Keep this page open." : "Story save failed. Keep this page open and retry." : "Story stored on this device"}
         {blueprintSaveStatus === "error" && <button type="button" className={secondaryBtnClass} onClick={() => {
           if (supabaseConnected && !blueprintsCloudHydrated) {
@@ -840,7 +841,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
             </select>
           )}
         </div>
-        <div className="grid grid-cols-4 gap-1 sm:gap-2">
+          <div className="grid grid-cols-4 gap-1 sm:gap-2 rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-1">
           {steps.map(({ name, done }, index) => (
             <button key={name} type="button" aria-controls={"editor-" + name}
               aria-current={section === name ? "step" : undefined}
@@ -849,8 +850,8 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                 if (window.matchMedia("(min-width: 1024px)").matches)
                   requestAnimationFrame(() => document.getElementById("editor-" + name)?.scrollIntoView({ block: "start" }));
               }}
-              className={`flex min-h-14 flex-col sm:flex-row items-center justify-center gap-1 rounded-xl border text-xs sm:text-sm font-semibold focus-visible:outline-2 focus-visible:outline-blue-500 ${section === name ? "bg-blue-700 text-white border-blue-700" : "bg-[var(--bg-card)] border-[var(--border-card)] hover:border-blue-500"}`}>
-              {done ? <CheckCircle2 aria-label="Filled" className="size-4" /> : <span aria-hidden="true">{index + 1}</span>}
+              className={`flex min-h-14 flex-col sm:flex-row items-center justify-center gap-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors ${section === name ? "bg-blue-700 text-white shadow-sm" : "text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]"}`}>
+              {done ? <CheckCircle2 aria-label="Filled" className={section===name?"size-5":"size-5 text-emerald-700 dark:text-emerald-400"} /> : <span className="grid size-5 place-items-center rounded-full border border-current/40 text-[11px]" aria-hidden="true">{index + 1}</span>}
               {name}
             </button>
           ))}

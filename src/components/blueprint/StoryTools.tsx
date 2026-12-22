@@ -1,5 +1,6 @@
 "use client";
 
+import { Layers, History, Images, MessageSquare } from "lucide-react";
 import { useState } from "react";
 import { inputClass, secondaryBtnClass as button } from "@/components/ui/StudioUI";
 import type { BlueprintStory } from "@/types/blueprint";
@@ -74,13 +75,13 @@ export function StoryTools({draft,rows,owner,author,code,cloud,patch,open}:Props
     }
     setMessage("Applied "+name);
   }
-  return <details className="rounded-2xl border border-current/15 p-3 text-sm" onToggle={e=>{
+  return <details className="story-tools rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] px-4 text-sm" onToggle={e=>{
     if(e.currentTarget.open) try { setEntries(read()); } catch { setMessage("Cannot read saved versions."); }
   }}>
-    <summary className="cursor-pointer py-3 font-semibold">Story tools · Versions, templates, assets & comments</summary>
-    <div className="space-y-4">
+    <summary className="cursor-pointer py-3 font-semibold"><Layers size={18}/><span>Story tools<span className="text-xs font-medium text-[var(--text-muted)] sm:inline"> · Versions, templates, assets & comments</span></span></summary>
+    <div className="space-y-0">
       <details>
-        <summary className="cursor-pointer py-3 font-medium">Version history & templates</summary>
+        <summary className="cursor-pointer py-3 font-medium"><History size={18}/>Version history & templates</summary>
         <p className="mb-3">Manual snapshots on this device. Open as a new draft without a schedule, team history or video link.</p>
         <input className={inputClass} aria-label="Snapshot name" placeholder="Name (optional)" maxLength={80} value={name} onChange={e=>setName(e.target.value)}/>
         <div className="flex flex-wrap gap-2 py-2">
@@ -95,7 +96,7 @@ export function StoryTools({draft,rows,owner,author,code,cloud,patch,open}:Props
           </div>)}
       </details>
       <details>
-        <summary className="cursor-pointer py-3 font-medium">Asset library ({assets.size})</summary>
+        <summary className="cursor-pointer py-3 font-medium"><Images size={18}/>Asset library ({assets.size})</summary>
         <p>Reuse thumbnails and voiceovers from this channel’s drafts.</p>
         {[...assets.values()].some(a=>a.audio) && <select className={inputClass} aria-label="Audio destination" value={target} onChange={e=>setTarget(e.target.value)}>
           <option value="">Choose destination scene</option>
@@ -108,7 +109,7 @@ export function StoryTools({draft,rows,owner,author,code,cloud,patch,open}:Props
         </div>)}
       </details>
       <details>
-        <summary className="cursor-pointer py-3 font-medium">Team comments ({draft.comments?.length||0})</summary>
+        <summary className="cursor-pointer py-3 font-medium"><MessageSquare size={18}/>Team comments ({draft.comments?.length||0})</summary>
         <p>{cloud?"Shared with this draft after sync. Reload to see team updates.":"Local only. Connect cloud storage to share comments."}</p>
         {draft.comments?.map(c=><div key={c.id} className="my-3 break-words"><strong>{c.author}</strong> · {new Date(c.createdAt).toLocaleString()}<p className="whitespace-pre-wrap">{c.text}</p></div>)}
         <textarea aria-label="Team comment" className={inputClass} placeholder="Leave feedback for the team" maxLength={1000} value={note} onChange={e=>setNote(e.target.value)}/>
