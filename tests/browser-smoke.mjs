@@ -197,6 +197,11 @@ try {
   await page.getByText("Version history & templates",{exact:true}).click();
   await page.getByRole("button",{name:"Save version",exact:true}).click();
   await page.getByRole("button",{name:"Save template",exact:true}).click();
+  await page.getByLabel(/Upload thumbnail/).setInputFiles({
+    name:"cover.png",mimeType:"image/png",
+    buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64")
+  });
+  await visible(page.getByText("Asset library (1)",{exact:true}));
   await storyTitle.fill("Updated checkpoint");
   await page.getByRole("button",{name:"Restore as copy"}).click();
   assert.equal(await storyTitle.inputValue(),"Test checkpoint · Restored");
@@ -211,6 +216,8 @@ try {
   await visible(page.getByText("Check the intro",{exact:true}));
   await page.getByText(/^Asset library/).click();
   await visible(page.getByText(/Reuse thumbnails/));
+  await page.getByRole("button",{name:"Use thumbnail"}).click();
+  await visible(page.getByText("Applied cover.png",{exact:true}));
   await page.screenshot({path:artifacts+"/story-tools.png",fullPage:true});
   await storyTitle.fill("Keep my original");
   await page.route("**/api/ai-story",route=>route.fulfill({json:{ok:true,story:{title:"AI version",format:"Long-form",hook:"Hi",concept:"Concept",fullNarration:"Narration",scenes:[],youtubeTitle:"Video",youtubeDescription:"Details",tags:"demo",hashtags:"#demo",thumbnailPrompt:"Sky",alternativeTitles:"Alternative"}}}));

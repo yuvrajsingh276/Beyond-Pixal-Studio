@@ -43,7 +43,7 @@ test("month navigation never skips February or year boundaries", () => {
   assert.equal(shiftCalendarMonth(new Date(2027,11,31),1).getFullYear(),2028);
 });
 
-import { edited, acknowledge, clean, pending, reconcile, hasBlueprintContent, chooseDraft } from "../src/lib/draftSync.ts";
+import { mergeFeedback, edited, acknowledge, clean, pending, reconcile, hasBlueprintContent, chooseDraft } from "../src/lib/draftSync.ts";
 
 test("pending edits survive reload and late cloud reads, but clean rows follow cloud", () => {
   const server = story("s1", "Cloud", "Advit");
@@ -81,4 +81,11 @@ test("channel defaults alone do not count as draft edits", () => {
     draft.publishing = { ...defaults, hashtags: "#motion" };
     assert.equal(hasBlueprintContent(draft), true);
   }
+});
+
+test("stale drafts retain previously synced feedback and retries do not duplicate comments",()=>{
+  const first = mergeFeedback([], [{id:"a",text:"Keep",author:"Other"}], "Advit","t1");
+  const second = mergeFeedback(first,[{id:"b",text:"OK"}],"Yuvraj","t2");
+  assert.deepEqual(mergeFeedback(second,[{id:"a",text:"Overwrite"}],"Yuvraj","t3"),second);
+  assert.deepEqual(second.map(c=>[c.author,c.text]),[["Advit","Keep"],["Yuvraj","OK"]]);
 });

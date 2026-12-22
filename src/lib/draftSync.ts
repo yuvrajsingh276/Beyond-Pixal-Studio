@@ -71,3 +71,14 @@ export function saveRows(key: "stories" | "blueprints", rows: Row[], cancelled: 
   tail = write.catch(() => {});
   return write;
 }
+
+// Keep comments already saved by another editor when an older draft syncs.
+export function mergeFeedback(saved: BlueprintStory["comments"] = [], incoming: unknown, user:string, now:string) {
+  const entries = new Map((Array.isArray(saved)?saved:[]).filter(c=>c?.id).map(c=>[c.id,c]));
+  if(Array.isArray(incoming)) for(const c of incoming) {
+    if(!c || typeof c.id!=="string" || !c.id || c.id.length>128 || entries.has(c.id) ||
+      typeof c.text!=="string" || !c.text.trim() || c.text.length>1000) continue;
+    entries.set(c.id,{id:c.id,text:c.text.trim(),author:user,createdAt:now,target:"Story"});
+  }
+  return [...entries.values()];
+}
