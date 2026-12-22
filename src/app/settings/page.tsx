@@ -64,6 +64,7 @@ export default function SettingsPage() {
     supabaseConnected,
   } = useStudio();
 
+  const [showAccount,setShowAccount]=useState(false);
   const [activeTab, setActiveTab] = useState<"general" | "integrations">("general");
   const { adminViewFilter } = useStudio();
   const owner = isAdmin ? adminViewFilter : currentUser;
@@ -383,9 +384,10 @@ export default function SettingsPage() {
         <label className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" checked={state.settings.reviewAlerts} onChange={(event) => { const checked = event.target.checked; updateState((prev) => ({ ...prev, settings: { ...prev.settings, reviewAlerts: checked } })); }} className="h-5 w-5 accent-blue-600" /> Show video review alerts</label>
         <p className="text-xs text-[var(--text-muted)]">Preferences are stored on this browser. No background notifications are sent.</p>
       </Card>
-      <details className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)]">
-        <summary className="cursor-pointer p-5 font-semibold">{isAdmin?"Team & account security":"Account security"}</summary>
-      {/* Account Password Change & Reset (Role-Restricted) */}
+      <section className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)]">
+        <button type="button" aria-expanded={showAccount} onClick={()=>setShowAccount(v=>!v)} className="flex items-center justify-between w-full p-5 text-left font-semibold">{isAdmin?"Team & account security":"Account security"}<span aria-hidden="true">{showAccount?"−":"+"}</span></button>
+        {showAccount && (
+      
       <Card className="p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-heading text-base font-semibold text-[var(--text-primary)]">
@@ -506,7 +508,8 @@ export default function SettingsPage() {
           </button>}
         </div>
       </Card>
-      </details>
+      )}
+      </section>
         </>
       )}
     </div>

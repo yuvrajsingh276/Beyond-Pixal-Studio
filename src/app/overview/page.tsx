@@ -25,7 +25,7 @@ import {
   primaryBtnClass,
   secondaryBtnClass,
 } from "@/components/ui/StudioUI";
-import { CountUp } from "@/components/reactbits";
+
 
 function getGreeting(hour: number): string {
   if (hour < 12) return "Good morning";
@@ -224,7 +224,7 @@ export default function OverviewPage() {
             </div>
           </div>
           <div className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-[var(--text-primary)]">
-            <CountUp to={visibleStories.length} />
+            {visibleStories.length}
           </div>
           <div className="text-[11px] text-[var(--text-muted)]">
             {completedStories.length} completed
@@ -241,7 +241,7 @@ export default function OverviewPage() {
             </div>
           </div>
           <div className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-[var(--text-primary)]">
-            {ytStats.connected ? <CountUp to={ytStats.views} /> : "—"}
+            {ytStats.connected ? ytStats.views.toLocaleString() : "—"}
           </div>
           <div className="text-[11px] text-[var(--text-muted)]">
             {ytStats.connected ? "Live from YouTube" : "Connect YouTube in Analysis"}
@@ -258,7 +258,7 @@ export default function OverviewPage() {
             </div>
           </div>
           <div className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-[var(--text-primary)]">
-            <CountUp to={inProductionStories.length} />
+            {inProductionStories.length}
           </div>
           <div className="text-[11px] text-[var(--text-muted)]">
             Upcoming &amp; active videos
@@ -275,7 +275,7 @@ export default function OverviewPage() {
             </div>
           </div>
           <div className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-[var(--text-primary)]">
-            {ytStats.connected ? <CountUp to={ytStats.subscribers} /> : "—"}
+            {ytStats.connected ? ytStats.subscribers.toLocaleString() : "—"}
           </div>
           <div className="text-[11px] text-[var(--text-muted)]">
             {ytStats.connected ? "Total channel subscribers" : "Connect YouTube in Analysis"}

@@ -224,9 +224,13 @@ try {
   await go("/settings");
   await visible(page.getByLabel("Show deadline alerts"));
   await page.setViewportSize({width:360,height:800});
+  await page.reload();
+  await visible(page.getByLabel("Show deadline alerts"));
+  assert.ok(await page.locator("main").evaluate(el=>el.scrollWidth<=el.clientWidth+1),"Settings overflow");
   await page.screenshot({path:artifacts+"/settings.png",fullPage:true});
+  await page.getByRole("button",{name:"Team & account security",exact:true}).click();
+  assert.ok(await page.locator("main").evaluate(el=>el.scrollWidth<=el.clientWidth+1),"Account overflow");
   await page.setViewportSize({width:1440,height:900});
-  await page.getByText("Team & account security",{exact:true}).click();
   await visible(page.getByLabel("Current Password"));
   await visible(page.getByRole("button",{name:"Reset to Default"}));
   await page.getByLabel("Default Video Format").selectOption("Long-form");
@@ -300,7 +304,7 @@ try {
   const forbidden = await page.request.post(base+"/api/auth/password",{data:{action:"reset",targetUser:"Yuvraj"}});
   assert.equal(forbidden.status(),403);
   await go("/settings");
-  await page.getByText("Account security",{exact:true}).click();
+  await page.getByRole("button",{name:"Account security",exact:true}).click();
   await visible(page.getByLabel("Current Password"));
   assert.equal(await page.getByRole("button",{name:"Reset to Default"}).count(),0);
   assert.deepEqual(errors,[],"Unexpected browser runtime errors");
