@@ -101,8 +101,10 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
   const [blueprints, setBlueprints] = useState<BlueprintStory[]>([EMPTY_BLUEPRINT_TEMPLATE]);
   const [bpHydrated, setBpHydrated] = useState(false);
   const [blueprintsCloudHydrated, setBlueprintsCloudHydrated] = useState(false);
-  const [blueprintSaveStatus, setBlueprintSaveStatus] = useState<"local" | "saving" | "saved" | "error">("local");
+  const [blueprintSaveStatus, setBlueprintSaveStatus] = useState<"loading" | "local" | "saving" | "saved" | "error">("local");
   const [blueprintRetry, setBlueprintRetry] = useState(0);
+  const [loadRetry, setLoadRetry] = useState(0);
+  const [invalidTitleId, setInvalidTitleId] = useState<string | null>(null);
   const [selectedBpId, setSelectedBpId] = useState<string>(EMPTY_BLUEPRINT_TEMPLATE.id);
 
   const [editingSceneRef, setEditingSceneRef] = useState<{
@@ -482,7 +484,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
     return () => {
       cancelled = true;
     };
-  }, [bpHydrated, supabaseConnected, channelOwner]);
+  }, [bpHydrated, supabaseConnected, channelOwner, loadRetry]);
 
   useEffect(() => {
     if (!bpHydrated) return;
@@ -492,12 +494,17 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
       writeBlueprints(blueprints);
     } catch { localSaved = false; }
     if (!supabaseConnected || !blueprintsCloudHydrated) {
-      queueMicrotask(() => { if (!cancelled) setBlueprintSaveStatus(localSaved && !supabaseConnected ? "local" : "error"); });
+      queueMicrotask(() => {
+        if (!cancelled) setBlueprintSaveStatus(!localSaved ? "error" : supabaseConnected ? "loading" : "local");
+      });
       return () => { cancelled = true; };
     }
     const syncable = blueprints.filter(b => hasBlueprintContent(b) &&
       (b.createdBy === channelOwner || (isAdmin && pendingEdits.has(b.id))));
-    if (syncable.length === 0) return;
+    if (syncable.length === 0) {
+      queueMicrotask(() => { if (!cancelled) setBlueprintSaveStatus(localSaved ? "local" : "error"); });
+      return () => { cancelled = true; };
+    }
     queueMicrotask(() => { if (!cancelled) setBlueprintSaveStatus("saving"); });
     const timer = setTimeout(() => {
       fetch("/api/studio/sync", {
@@ -576,10 +583,10 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
 
   const openMarkCompleteCalendar = () => {
     if (!activeBp.title.trim()) {
-      setScheduledToast("Please enter a Story Title before scheduling.");
+      setScheduledToast(null);
+      setInvalidTitleId(activeBp.id);
       setSection("Concept");
       requestAnimationFrame(() => document.getElementById("story-title")?.focus());
-      setTimeout(() => setScheduledToast(null), 4000);
       return;
     }
     setScheduledResult(null);
@@ -770,9 +777,21 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
     { name: "YouTube", done: Boolean(activeBp.publishing.videoTitle.trim() && activeBp.publishing.description.trim()) },
   ];
   const panel = (name: string) => ({
+    tabIndex: -1,
+    "aria-label": name + " editor",
     id: "editor-" + name,
     className: "scroll-mt-24 min-w-0 lg:col-span-6 " + (section === name ? "block" : "hidden lg:block"),
   });
+  const titleInvalid = invalidTitleId === activeBp.id && !activeBp.title.trim();
+  const stepIndex = steps.findIndex(step => step.name === section);
+  const moveToSection = (name: string) => {
+    setSection(name);
+    requestAnimationFrame(() => {
+      const target = document.getElementById("editor-" + name);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "start" });
+    });
+  };
   return (
     <div className="space-y-6">
       {/* Top Header */}
@@ -825,12 +844,17 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
         }
       />
 
-      <div role="status" aria-live="polite" className="flex items-center gap-3 text-xs text-[var(--text-muted)]">
-        {blueprintSaveStatus === "saving" ? "Saving story…" : blueprintSaveStatus === "saved" ? "Story saved to cloud" : blueprintSaveStatus === "error" ? "Story save failed. Keep this page open and retry." : "Story stored on this device"}
-        {blueprintSaveStatus === "error" && <button type="button" className={secondaryBtnClass} onClick={() => setBlueprintRetry((n) => n + 1)}>Retry save</button>}
+      <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-muted)]">
+        {blueprintSaveStatus === "loading" ? "Loading cloud drafts…" : blueprintSaveStatus === "saving" ? "Saving story…" : blueprintSaveStatus === "saved" ? "Story saved to cloud" : blueprintSaveStatus === "error" ? supabaseConnected && !blueprintsCloudHydrated ? "Could not load cloud drafts. Keep this page open." : "Story save failed. Keep this page open and retry." : "Story stored on this device"}
+        {blueprintSaveStatus === "error" && <button type="button" className={secondaryBtnClass} onClick={() => {
+          if (supabaseConnected && !blueprintsCloudHydrated) {
+            setBlueprintSaveStatus("loading");
+            setLoadRetry(n => n + 1);
+          } else setBlueprintRetry(n => n + 1);
+        }}>{supabaseConnected && !blueprintsCloudHydrated ? "Retry loading" : "Retry save"}</button>}
       </div>
       {scheduledToast && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[20px] border border-[#16A34A]/40 bg-[#16A34A]/10 px-4 py-3 text-xs font-semibold text-[#16A34A] dark:text-emerald-300">
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-[20px] border border-[#16A34A]/40 bg-[#16A34A]/10 px-4 py-3 text-xs font-semibold text-[#16A34A] dark:text-emerald-300">
           <span className="flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4" />
             {scheduledToast}
@@ -969,12 +993,18 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
           <div>
             <label htmlFor="story-title" className={labelClass}>Story Title</label>
             <input id="story-title"
-              className={inputClass + " min-h-[44px] font-heading font-semibold"}
+              aria-required="true" aria-invalid={titleInvalid}
+              aria-describedby={titleInvalid ? "story-title-error" : undefined}
+              className={inputClass + " scroll-mt-24 font-heading font-semibold" + (titleInvalid ? " ring-2 ring-red-500" : "")}
               disabled={!canEdit}
               placeholder="Enter story title..."
               value={activeBp.title}
-              onChange={(e) => patchBp({ title: e.target.value })}
+              onChange={(e) => {
+                if (e.target.value.trim()) setInvalidTitleId(null);
+                patchBp({ title: e.target.value });
+              }}
             />
+            {titleInvalid && <p id="story-title-error" role="alert" className="mt-2 text-sm font-medium text-red-700 dark:text-red-300">Enter a story title before scheduling.</p>}
           </div>
 
 
@@ -1161,8 +1191,8 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
         <div className="grid gap-5 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-8">
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className={labelClass + " mb-0"}>YouTube Video Title</label>
+              <div className="flex flex-wrap gap-1 items-center justify-between mb-1">
+                <label htmlFor="video-title" className={labelClass + " mb-0"}>YouTube Video Title</label>
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-[11px] text-[var(--text-muted)]">
                     {activeBp.publishing.videoTitle.length} / 100
@@ -1170,14 +1200,14 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                   <button
                     type="button"
                     onClick={() => handleCopyText("yt-title", activeBp.publishing.videoTitle)}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] dark:text-[#93C5FD] hover:underline"
+                    className="inline-flex min-h-11 min-w-11 items-center gap-1 text-[11px] font-semibold text-[#2563EB] dark:text-[#93C5FD] hover:underline"
                   >
                     <Copy className="h-3 w-3" />
                     {copiedField === "yt-title" ? "Copied!" : "Copy"}
                   </button>
                 </div>
               </div>
-              <input
+              <input id="video-title"
                 className={inputClass}
                 disabled={!canEdit}
                 placeholder="Enter clickable YouTube title..."
@@ -1191,8 +1221,8 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
             </div>
 
             <div>
-              <label className={labelClass}>Alternative Titles</label>
-              <input
+              <label htmlFor="alternate-titles" className={labelClass}>Alternative Titles</label>
+              <input id="alternate-titles"
                 className={inputClass}
                 disabled={!canEdit}
                 placeholder="Backup title options for A/B testing..."
@@ -1206,18 +1236,18 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className={labelClass + " mb-0"}>YouTube Description</label>
+              <div className="flex flex-wrap gap-1 items-center justify-between mb-1">
+                <label htmlFor="video-description" className={labelClass + " mb-0"}>YouTube Description</label>
                 <button
                   type="button"
                   onClick={() => handleCopyText("yt-desc", activeBp.publishing.description)}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] dark:text-[#93C5FD] hover:underline"
+                  className="inline-flex min-h-11 min-w-11 items-center gap-1 text-[11px] font-semibold text-[#2563EB] dark:text-[#93C5FD] hover:underline"
                 >
                   <Copy className="h-3 w-3" />
                   {copiedField === "yt-desc" ? "Copied!" : "Copy"}
                 </button>
               </div>
-              <textarea
+              <textarea id="video-description"
                 rows={5}
                 disabled={!canEdit}
                 className={inputClass + " min-h-[120px]"}
@@ -1233,18 +1263,18 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className={labelClass + " mb-0"}>YouTube Tags (Comma-separated)</label>
+                <div className="flex flex-wrap gap-1 items-center justify-between mb-1">
+                  <label htmlFor="video-tags" className={labelClass + " mb-0"}>YouTube Tags (Comma-separated)</label>
                   <button
                     type="button"
                     onClick={() => handleCopyText("yt-tags", activeBp.publishing.tags)}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] dark:text-[#93C5FD] hover:underline"
+                    className="inline-flex min-h-11 min-w-11 items-center gap-1 text-[11px] font-semibold text-[#2563EB] dark:text-[#93C5FD] hover:underline"
                   >
                     <Copy className="h-3 w-3" />
                     {copiedField === "yt-tags" ? "Copied!" : "Copy"}
                   </button>
                 </div>
-                <input
+                <input id="video-tags"
                   className={inputClass}
                   disabled={!canEdit}
                   placeholder="what if, 3d animation, blender, hinglish"
@@ -1257,8 +1287,8 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                 />
               </div>
               <div>
-                <label className={labelClass}>Hashtags</label>
-                <input
+                <label htmlFor="video-hashtags" className={labelClass}>Hashtags</label>
+                <input id="video-hashtags"
                   className={inputClass}
                   disabled={!canEdit}
                   placeholder="#beyondpixels #3danimation #hinglish"
@@ -1271,8 +1301,8 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                 />
               </div>
               <div>
-                <label className={labelClass}>Playlist</label>
-                <input
+                <label htmlFor="video-playlist" className={labelClass}>Playlist</label>
+                <input id="video-playlist"
                   className={inputClass}
                   disabled={!canEdit}
                   value={activeBp.publishing.playlist}
@@ -1284,9 +1314,9 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                 />
               </div>
               <div>
-                <label className={labelClass}>Publishing Status & URL</label>
-                <div className="flex gap-2">
-                  <select
+                <label htmlFor="publishing-status" className={labelClass}>Publishing Status & URL</label>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <select id="publishing-status"
                     className={inputClass + " w-32"}
                     disabled={!canEdit}
                     value={activeBp.publishing.publishingStatus}
@@ -1304,7 +1334,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                     <option value="Scheduled">Scheduled</option>
                     <option value="Published">Published</option>
                   </select>
-                  <input
+                  <input aria-label="YouTube video URL"
                     className={inputClass}
                     disabled={!canEdit}
                     placeholder="https://youtu.be/..."
@@ -1381,13 +1411,20 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
       </Card>
       </section>
 
-      {/* Bottom Action: Delete Story + Mark Story Complete */}
+      <nav aria-label="Move between story sections" className="flex flex-wrap justify-between gap-2 lg:hidden">
+        {stepIndex > 0 && <button type="button" className={secondaryBtnClass} onClick={() => moveToSection(steps[stepIndex - 1].name)}>
+          <ChevronLeft className="size-4" aria-hidden="true" /> {steps[stepIndex - 1].name}
+        </button>}
+        {stepIndex < steps.length - 1 && <button type="button" className={secondaryBtnClass + " ml-auto"} onClick={() => moveToSection(steps[stepIndex + 1].name)}>
+          Next: {steps[stepIndex + 1].name} <ChevronRight className="size-4" aria-hidden="true" />
+        </button>}
+      </nav>
       {canEdit && (
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+        <div className="flex flex-col-reverse sm:flex-row sm:flex-wrap items-center justify-between gap-3 border-t border-[var(--border-card)] pt-4">
           <button
             type="button"
             onClick={handleDeleteActiveStory}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[#DC2626]/35 bg-[#DC2626]/8 px-4 py-2 text-xs font-semibold text-[#DC2626] transition hover:bg-[#DC2626]/15"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-full justify-center dark:text-red-300 px-4 py-2 text-xs font-semibold text-[#DC2626] transition hover:bg-[#DC2626]/15"
           >
             <Trash2 className="h-4 w-4" />
             Delete Story

@@ -302,8 +302,8 @@ export default function DashboardPage() {
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <button type="button" onClick={() => { setCursorDate(new Date(todayDate)); }} className={secondaryBtnClass}>Today</button>
+          <div className="grid grid-cols-[44px_1fr_44px] items-center gap-2 sm:flex sm:justify-between">
+            <button type="button" onClick={() => { setCursorDate(new Date(todayDate)); }} className={secondaryBtnClass + " col-span-3 sm:order-first"}>Today</button>
             <button
               onClick={() => shiftMonth(-1)}
               className={secondaryBtnClass + " min-w-11 px-3"}
@@ -311,7 +311,7 @@ export default function DashboardPage() {
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
-            <div className="font-heading flex-1 min-w-[100px] text-center text-sm font-bold text-[var(--text-primary)]">
+            <div aria-live="polite" aria-atomic="true" className="font-heading flex-1 min-w-[100px] text-center text-sm font-bold text-[var(--text-primary)]">
               {cursorDate.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
             </div>
             <button
@@ -404,10 +404,10 @@ export default function DashboardPage() {
                   isToday && isFilledDark ? "ring-2 ring-[#2563EB]" : ""
                 }`}
               >
-                <button type="button" onClick={() => openDateModal(cell.dateStr)} aria-label={`Schedule story on ${cell.dateStr}`} className="after:absolute after:inset-0 cursor-pointer flex min-h-8 w-full items-center justify-between gap-0.5 text-left">
+                <button type="button" onClick={() => openDateModal(cell.dateStr)} aria-current={isToday ? "date" : undefined} aria-label={`Schedule story on ${cell.dateStr}`} className="after:absolute after:inset-0 cursor-pointer flex min-h-8 w-full items-center justify-between gap-0.5 text-left">
                   <div className="flex items-center gap-1">
                     <span
-                      className={`font-mono text-[10px] sm:text-xs font-bold ${
+                      className={`font-mono text-xs sm:text-xs font-bold ${
                         isToday
                           ? "rounded-full bg-[#2563EB] px-1.5 sm:px-2 py-0.5 text-white"
                           : isFilledDark
@@ -455,7 +455,7 @@ export default function DashboardPage() {
                       <Link
                         key={st.id}
                         href={`/stories/${st.id}`}
-                        className={`relative z-10 block w-full text-left rounded-lg sm:rounded-xl px-1 sm:px-2.5 py-0.5 sm:py-1.5 text-[10px] sm:text-xs font-semibold transition ${pillClass}`}
+                        className={`relative z-10 flex min-h-9 sm:min-h-11 w-full items-center text-left rounded-lg sm:rounded-xl px-1 sm:px-2.5 py-0.5 sm:py-1.5 text-[11px] sm:text-xs font-semibold transition ${pillClass}`}
                       >
                         <div className="flex items-center gap-1 truncate">
                           {st.format === "Long-form" ? (
@@ -578,12 +578,14 @@ export default function DashboardPage() {
                 <label htmlFor="quick-story-title" className={labelClass}>Story Title</label>
                 <input
                   id="quick-story-title"
+                  required aria-required="true" aria-describedby="quick-title-hint"
                   autoFocus
                   className={inputClass + " font-heading font-semibold"}
                   placeholder="Enter video title..."
                   value={quickTitle}
                   onChange={(e) => setQuickTitle(e.target.value)}
                 />
+                <p id="quick-title-hint" className="mt-1 text-xs text-[var(--text-muted)]">A title is required to schedule this story.</p>
               </div>
 
               <div>

@@ -68,8 +68,12 @@ try {
   await page.screenshot({path:artifacts+"/mobile-tasks.png",fullPage:true});
   await page.getByRole("button",{name:"Open navigation menu"}).click();
   await visible(page.getByRole("navigation",{name:"Mobile workspace navigation"}));
+  assert.equal(await page.locator("main").evaluate(el => !!el.closest("[inert]")),true);
+  assert.equal(await page.evaluate(()=>document.body.style.overflow),"hidden");
   await page.keyboard.press("Escape");
   await page.getByRole("navigation",{name:"Mobile workspace navigation"}).waitFor({state:"hidden"});
+  await page.waitForFunction(()=>document.body.style.overflow !== "hidden");
+  assert.equal(await page.getByRole("button",{name:"Open navigation menu"}).evaluate(b=>b===document.activeElement),true);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth + 1),"Mobile horizontal overflow");
 
   await page.setViewportSize({width:1440,height:900});
@@ -92,7 +96,13 @@ try {
   const channel = page.getByRole("combobox",{name:"Channel view",exact:true});
   await channel.selectOption("Advit");
   const storyTitle = page.getByLabel("Story Title",{exact:true});
+  await page.getByRole("button",{name:"Review & Schedule"}).click();
+  await visible(page.getByText("Enter a story title before scheduling."));
+  await page.waitForFunction(()=>document.activeElement?.id === "story-title");
+  assert.equal(await storyTitle.getAttribute("aria-invalid"), "true");
   await storyTitle.fill("Channel two draft");
+  assert.equal(await storyTitle.getAttribute("aria-invalid"), "false");
+  await page.screenshot({path:artifacts+"/desktop-story-editor.png",fullPage:true});
   assert.equal(await page.getByText(/Select Story Calendar/).count(),0);
   await page.getByRole("button",{name:"Review & Schedule"}).click();
   await visible(page.getByRole("dialog").getByText(/YouTube 2 Calendar/));
@@ -110,6 +120,14 @@ try {
   assert.equal(await storyTitle.isVisible(),false);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth + 1));
   await page.screenshot({path:artifacts+"/mobile-editor.png",fullPage:true});
+  await page.getByRole("button",{name:"Next: Scenes"}).click();
+  await visible(page.getByRole("region",{name:"Scenes editor"}));
+  await page.getByRole("button",{name:"Next: YouTube"}).click();
+  await page.waitForFunction(()=>document.activeElement?.id === "editor-YouTube");
+  await visible(page.getByLabel("YouTube Video Title",{exact:true}));
+  await page.setViewportSize({width:360,height:800});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth + 1),"YouTube panel overflow");
+  await page.screenshot({path:artifacts+"/mobile-youtube.png",fullPage:true});
   await page.setViewportSize({width:1440,height:900});
   await channel.selectOption("Shuvashish");
   await go("/settings");
