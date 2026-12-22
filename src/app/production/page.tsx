@@ -182,6 +182,7 @@ export default function ProductionWorkspacePage() {
               <StoryMeta story={story} completed={isStoryCompleted(story.id)} />
           <div className="mt-auto flex flex-wrap gap-2">
             <Link className={secondaryBtnClass+" flex-1"} href={"/stories/"+encodeURIComponent(story.id)}>Open story</Link>
+            {"packageProject" in story && <Link className={secondaryBtnClass} href={"/import-story?story="+encodeURIComponent(story.id)}>Assets & shots</Link>}
             {(story.createdBy==="Shuvashish"||story.createdBy==="Advit") && <Link className={secondaryBtnClass}
               onClick={()=>{if(isAdmin && (story.createdBy==="Shuvashish"||story.createdBy==="Advit")) setAdminViewFilter(story.createdBy);}}
               href={story.blueprintId?"/stories?blueprint="+encodeURIComponent(story.blueprintId):"/stories?code="+encodeURIComponent(story.code)}>Edit</Link>}

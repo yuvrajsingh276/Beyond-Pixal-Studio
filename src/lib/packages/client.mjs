@@ -30,6 +30,11 @@ async function api(owner,body,params={}){
 export async function load(owner){
   const result=await api(owner);
   if(result.local)result.rows=await get("rows:"+owner)||[];
+  while(result.more){
+    const page=await api(owner,null,{offset:result.rows.length});
+    result.rows.push(...page.rows);
+    result.more=page.more;
+  }
   return result;
 }
 export async function bytes(owner,local,p,a){

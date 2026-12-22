@@ -150,7 +150,7 @@ export async function readFiles(files,paste=""){
       else for(const [k,v] of Object.entries(data))existing[k]??=v;
     }
     const target=path.match(/^Characters\/([^/]+)\//i)?.[1];
-    if(target&&idPattern.test(target)&&!doc.characters.some(c=>(c.character_id||c.id)===target))doc.characters.push({character_id:target,name:target});
+    if(target&&!doc.assets.some(a=>a.path===path&&a.target&&a.target!==target)&&idPattern.test(target)&&!doc.characters.some(c=>(c.character_id||c.id)===target))doc.characters.push({character_id:target,name:target});
     map.set(path,b);
   }
   doc.assets=assign(doc);

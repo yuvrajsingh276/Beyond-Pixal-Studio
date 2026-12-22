@@ -185,6 +185,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Navigation Links */}
         <nav aria-label="Workspace navigation" className="flex-1 overflow-y-auto px-3 py-3 space-y-5">
           <Link href="/stories" className="gk-btn-primary w-full">+ New Story</Link>
+          <Link href="/import-story" className="gk-btn-secondary mt-2 w-full">Import Story</Link>
           {NAV_GROUPS.map((group) => {
           const items = NAV_ITEMS.filter(i => i.group === group && !["stories","completed"].includes(i.id));
             return (
@@ -301,6 +302,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </div>
             <Link href="/stories" className="gk-btn-primary mb-3 w-full" onClick={()=>setMobileMenuOpen(false)}>+ New Story</Link>
+            <Link href="/import-story" className="gk-btn-secondary mb-3 w-full" onClick={()=>setMobileMenuOpen(false)}>Import Story</Link>
             <div className="grid gap-4 sm:grid-cols-2">
               {NAV_GROUPS.map((group) => {
           const items = NAV_ITEMS.filter(i => i.group === group && !["stories","completed"].includes(i.id));
@@ -355,7 +357,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Desktop Sticky Frosted Top Utility Bar */}
         <header className="hidden lg:sticky lg:top-0 lg:z-20 lg:flex lg:h-16 lg:items-center lg:justify-between border-b border-[var(--border-card)] bg-[var(--bg-page)]/80 px-8 backdrop-blur-md">
           <div className="flex items-center gap-2.5 text-xs text-[var(--text-muted)]">
-            <span className="font-semibold text-[var(--text-primary)]">{activeChannel}</span><span>·</span><span>{activeNav.label}</span>
+            <span className="font-semibold text-[var(--text-primary)]">{activeChannel}</span><span>·</span><span>{pathname==="/import-story"?"Import Story":activeNav.label}</span>
           </div>
 
           <div className="flex items-center gap-2.5">

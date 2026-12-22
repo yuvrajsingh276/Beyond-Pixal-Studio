@@ -13,6 +13,12 @@ import {download,Thumb,Viewer} from "./Viewer";
 
 const grid="grid grid-cols-2 gap-3 lg:grid-cols-4",row="flex flex-wrap gap-2 items-center",muted="text-sm text-[var(--text-muted)]";
 function Json({value}){return <pre className="whitespace-pre-wrap break-all rounded-xl bg-slate-500/10 p-3 text-xs leading-5">{JSON.stringify(value,null,2)}</pre>}
+function Fields({data}){
+  return <dl className="grid gap-3 text-sm">{Object.entries(data).filter(([,v])=>v!=null&&v!==""&&(!Array.isArray(v)||v.length)).map(([key,v])=><div key={key}>
+    <dt className="font-semibold capitalize">{key.replaceAll("_"," ")}</dt>
+    <dd className="whitespace-pre-wrap text-[var(--text-muted)]">{Array.isArray(v)&&v.every(t=>typeof t!=="object")?v.join(" · "):typeof v==="object"?<Json value={v}/>:String(v)}</dd>
+  </div>)}</dl>
+}
 function Panel({title,children,open=false}){
   return <details open={open} className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)]">
     <summary className="cursor-pointer p-4 font-semibold">{title}</summary>
@@ -24,7 +30,7 @@ export default function Page(){
   const [channel,setChannel]=useState("");
   const owner=isAdmin?channel||adminViewFilter:currentUser;
   if(!hydrated)return <p>Loading workspace…</p>;
-  if(!["Advit","Shuvashish"].includes(owner))return <Card><h1>Import Story</h1><p>Choose a channel for this import.</p>{["Shuvashish","Advit"].map(o=><button className={btn} key={o} onClick={()=>setChannel(o)}>{o}</button>)}</Card>;
+  if(!["Advit","Shuvashish"].includes(owner))return <Card className="space-y-3 p-4"><h1>Import Story</h1><p>Choose a channel for this import.</p>{["Shuvashish","Advit"].map(o=><button className={btn} key={o} onClick={()=>setChannel(o)}>{o}</button>)}</Card>;
   return <Workspace owner={owner} key={owner}/>;
 }
 function Workspace({owner}){
@@ -35,7 +41,9 @@ function Workspace({owner}){
     load(owner).then(async data=>{
       if(dead)return;
       setDb(data);
-      const id=new URLSearchParams(location.search).get("report");
+      const params=new URLSearchParams(location.search),id=params.get("report");
+      const index=data.rows.findIndex(r=>r.story_key===params.get("story"));
+      if(index>=0)setSelected(index);
       if(id){const n=data.rows.findIndex(r=>r.doc.project_id+"/"+r.revision===id);if(n>=0){setSelected(n);setNotice("Import complete · Revision "+data.rows[n].revision+" saved. View import report below.")}}
       try{const v=await draft(owner);if(!dead)setResume(v)}catch{if(!dead)setNotice("Local draft storage unavailable. Keep this tab open.")}
     }).catch(e=>{if(!dead)setError(e.message)});
@@ -63,7 +71,7 @@ function Workspace({owner}){
   function begin(data){
     const {doc}=normalize(data.doc);
     doc.assets=assign(doc);
-    if(isOT(doc))delete doc.enable_video_ai;
+    if(isOT(doc)&&doc.enable_video_ai===true)doc.enable_video_ai=false;
     setWork({...data,doc,choices:{},reset:false});setRetry(false);setEditor(null);setResume(null);window.scrollTo(0,0);
   }
   function openFiles(files,paste=""){run(async()=>begin(await readFiles(files,paste)))}
@@ -100,7 +108,7 @@ function Workspace({owner}){
     {db&&<fieldset disabled={!!busy} className="min-w-0 space-y-4">
       {!work&&<>
         {resume&&<button className={btn} onClick={()=>{setWork(resume.work);setSource(resume.source);setResume(null)}}>Resume saved draft</button>}
-        <Card className="space-y-4">
+        <Card className="p-4 sm:p-5 space-y-4">
           <label className="relative flex min-h-44 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-blue-500/40 bg-blue-500/5 p-4 text-center focus-within:ring-2 focus-within:ring-blue-500" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();openFiles([...e.dataTransfer.files],source)}}>
             <UploadCloud size={30} className="text-blue-500"/><strong>Choose files or drop a package</strong>
             <span className={muted}>ZIP, Markdown or JSON with references<br/>24 MB per file · 64 MB total</span>
@@ -121,13 +129,13 @@ function Workspace({owner}){
         {record&&<label className="block font-semibold">Projects & revision history<select className={input} value={selected} onChange={e=>{setSelected(+e.target.value);setNotice("")}}>{rows.map(({doc:d,revision},i)=><option key={i} value={i}>{d.project_id} · {d.title} · v{revision}</option>)}</select></label>}
       </>}
       {work&&<>
-        <Card className="space-y-3">
+        <Card className="p-4 sm:p-5 space-y-3">
           <label className="block">Story title<input className={input} value={raw.title} onChange={e=>patch({title:e.target.value})}/></label>
           <div className="grid gap-3 sm:grid-cols-2">
             <label>Production mode<select className={input} value={raw.mode} onChange={e=>patch({mode:e.target.value})}>{modes.map(m=><option key={m} disabled={isOT(raw)&&!raw.enable_video_ai&&m===modes[2]}>{m}</option>)}</select></label>
             <label>Upload date (optional)<input type="date" className={input} value={raw.upload_date||""} onChange={e=>patch({upload_date:e.target.value||undefined})}/></label>
           </div>
-          {isOT(raw)&&<label className="block"><input type="checkbox" checked={!!raw.enable_video_ai} onChange={e=>patch({enable_video_ai:e.target.checked})}/> Enable generative video for this episode</label>}
+          {isOT(raw)&&<label className="block"><input type="checkbox" checked={!!raw.enable_video_ai} onChange={e=>patch({enable_video_ai:e.target.checked||undefined})}/> Enable generative video for this episode</label>}
           {editor===null?<button className={btn} onClick={()=>setEditor(JSON.stringify(raw,null,2))}>Edit all fields</button>:<>
             <textarea className={input+" min-h-72 font-mono text-xs"} aria-label="Structured story JSON" value={editor} onChange={e=>setEditor(e.target.value)}/>
             <button className={btn} onClick={()=>run(async()=>{const {doc}=normalize(JSON.parse(editor));doc.assets=assign(doc);setWork({...work,doc,choices:{}});setEditor(null)})}>Apply edits</button>
@@ -135,7 +143,7 @@ function Workspace({owner}){
         </Card>
         {preview.error&&<p role="alert">{preview.error}</p>}
       </>}
-      {doc&&<Card className="flex flex-wrap items-center gap-4">
+      {doc&&<Card className="p-4 sm:p-5 flex flex-wrap items-center gap-4">
         {thumb&&<div className="w-32"><Thumb asset={thumb} get={get} show={show}/></div>}
         <div className="min-w-0 flex-1 basis-52"><p className={muted}>{text(doc.series)||doc.project_id} · {doc.story_id} · Episode {text(doc.episode)||"—"}</p>
         <h2 className="text-xl font-bold">{doc.title}</h2>
@@ -169,7 +177,7 @@ function Workspace({owner}){
           {preview.differences.map(k=><Panel key={k} title={k}><Json value={{before:preview.prior.doc[k],after:doc[k]}}/></Panel>)}
           <label><input type="checkbox" checked={work.reset} onChange={e=>setWork({...work,reset:e.target.checked})}/> Reset existing production progress and replace editor data</label>
         </Panel>}
-        {doc&&<Card className="space-y-2">
+        {doc&&<Card className="p-4 sm:p-5 space-y-2">
           <strong>{preview.tasks.length} planned tasks · {preview.missing.length} missing · {preview.duplicates.length} duplicate files</strong>
           {preview.warnings.map((v,i)=><p key={i} className={muted}>{v}</p>)}
           {preview.duplicates.length>0&&<p>Reusing file data for {preview.duplicates.join(", ")}</p>}
@@ -182,6 +190,7 @@ function Workspace({owner}){
       </>}
       {!work&&record&&<>
         <div className={row}>
+          <Link className={btn} href={"/stories/"+encodeURIComponent(record.story_key)}>Open story</Link>
           <button className={primary} onClick={()=>run(async()=>download(doc.story_id+".zip",await pack(doc,get),"application/zip"),"Collecting references…")}>Export complete project</button>
           <button className={btn} onClick={()=>download("story.md",markdown(doc))}>Markdown</button>
           <button className={btn} onClick={()=>download("story.json",JSON.stringify(doc,null,2))}>JSON</button>
@@ -198,7 +207,7 @@ function Workspace({owner}){
           <div className={grid}>{(work?doc.characters.map(c=>[c.character_id,[{character:c,assets:doc.assets.filter(a=>a.target===c.character_id)}]]):[...catalog]).map(([id,versions])=><div className="min-w-0 space-y-2" key={id}>
             <Thumb asset={versions[0].assets.find(a=>a.type?.startsWith("image/"))} get={get} show={show}/>
             <strong>{text(versions[0].character.name)||id}</strong>
-            {versions.map(({character:c,assets})=><details key={c.version}><summary className="cursor-pointer py-2">v{c.version} {c.locked?"· Locked":""}</summary><Json value={c}/>{assets.map(a=><button className="block py-2 text-left underline" key={a.path} onClick={()=>show(a)}>{a.category}</button>)}</details>)}
+            {versions.map(({character:c,assets})=><details key={c.version}><summary className="cursor-pointer py-2">v{c.version} {c.locked?"· Locked":""}</summary><Fields data={c}/>{assets.map(a=><button className="block py-2 text-left underline" key={a.path} onClick={()=>show(a)}>{a.category}</button>)}</details>)}
           </div>)}</div>
         </Panel>
         <Panel title="Scene timeline & storyboards" open>
@@ -206,16 +215,16 @@ function Workspace({owner}){
             <div className="flex h-2 gap-1">{s.shots.map(q=><div key={q.shot_id} className="rounded-full bg-blue-500" style={{flex:q.duration_seconds}}/>)}</div>
             {s.shots.map(q=><div key={q.shot_id} className="space-y-2">
               <div className="max-w-48"><Thumb asset={doc.assets.find(a=>a.target===q.shot_id)} get={get} show={show}/></div>
-              <details><summary className="cursor-pointer py-2">{q.shot_id} · {text(q.title)} · Frames {q.start_frame}–{q.end_frame}</summary><Json value={q}/></details>
+              <details><summary className="cursor-pointer py-2">{q.shot_id} · {text(q.title)} · Frames {q.start_frame}–{q.end_frame}</summary><Fields data={q}/></details>
             </div>)}
-            <details><summary>Scene details</summary><Json value={s}/></details>
+            <details><summary>Scene details</summary><Fields data={{...s,shots:null}}/></details>
           </Panel>)}
         </Panel>
         <Panel title={"Asset library · "+doc.assets.length}><div className={grid}>{doc.assets.map(a=><div className="min-w-0" key={a.path}>
           <Thumb asset={a} get={get} show={show}/><button className="py-2 text-left text-sm underline" onClick={()=>show(a)}>{a.path}</button><p className={muted}>{a.target||"Episode"} · {a.category}</p>
         </div>)}</div></Panel>
-        <Panel title="Environments & props"><Json value={[...doc.environments,...doc.props]}/></Panel>
-        <Panel title="Production details"><Json value={doc}/></Panel>
+        <Panel title="Environments & props">{[...doc.environments,...doc.props].map((v,i)=><Fields key={i} data={v}/>)}</Panel>
+        <Panel title="Production details"><Fields data={{...doc,scenes:null,characters:null,assets:null,environments:null,props:null}}/></Panel>
       </>}
     </fieldset>}
     {file&&<Viewer file={file} onClose={()=>{if(file.url)URL.revokeObjectURL(file.url);setFile(null)}}/>}

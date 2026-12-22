@@ -39,7 +39,10 @@ async function route(req){
         const a=data(await table("assets").select("object_path").eq("project",p).eq("owner",owner).eq("sha256",hash).single());
         return reply({url:data(await bucket.createSignedUrl(a.object_path,180,{download:true})).signedUrl});
       }
-      return reply({rows:await rows()});
+      const offset=Number(params.get("offset")||0);
+      check(Number.isSafeInteger(offset)&&offset>=0,"Invalid page");
+      const page=data(await table("revisions").select("*").eq("owner",owner).order("created_at",{ascending:false}).order("project").order("revision",{ascending:false}).range(offset,offset+2));
+      return reply({rows:page,more:page.length===3});
     }
     check(req.headers.get("content-type")?.startsWith("application/json"),"Use JSON");
     const body=await req.text();check(body.length<1100000,"Package metadata too large");

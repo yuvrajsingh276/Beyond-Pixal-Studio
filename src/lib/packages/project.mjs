@@ -25,7 +25,7 @@ export function project(doc,owner,previous,blueprint,reset=false){
     sc.exactNarration=get("narration","dialogue")||sc.exactNarration;
     sc.cameraAngle=get("camera_angle","camera","lens","lens_focal_length")||sc.cameraAngle;
     sc.cameraMovement=get("camera_movement")||sc.cameraMovement;
-    sc.environment=get("environment_id","environment");sc.objects3D=get("prop_ids","props");
+    sc.environment=get("environment_id","environment")||sc.environment;sc.objects3D=get("prop_ids","props")||sc.objects3D;
     sc.animationDescription=get("animation","animation_instructions","character_actions","character_emotions");
     sc.lightingDirection=get("lighting","lighting_setup")||text(doc.lighting);
     sc.transition=get("transition");sc.editingSceneNotes=get("after_effects_notes","compositing");
@@ -36,14 +36,17 @@ export function project(doc,owner,previous,blueprint,reset=false){
     sc.referenceFiles=doc.assets.filter(a=>a.target===s.scene_id||s.shots.some(q=>q.shot_id===a.target)).map(a=>a.path).join("\n");
     return sc;
   });
-  if(scenes.length)bp.parts=[{...part,title:text(doc.series)||doc.title,scenes}];
+  if(scenes.length){
+    const retained=part.scenes.filter(oldScene=>!scenes.some(scene=>scene.id===oldScene.id));
+    bp.parts=[{...part,title:text(doc.series)||doc.title,scenes:existing?[...scenes,...retained]:scenes},...(existing?.parts.slice(1)||[])];
+  }
   bp.script={...bp.script,fullNarration:text(doc.script)||scenes.map(s=>s.exactNarration).filter(Boolean).join("\n")||bp.script.fullNarration};
   const yt=doc.youtube||{};
   bp.publishing={...bp.publishing,videoTitle:text(yt.title||yt.video_title)||bp.publishing.videoTitle||doc.title,publishingDate:date||""};
   for(const k of ["description","tags","hashtags","playlist"])if(yt[k]!=null)bp.publishing[k]=Array.isArray(yt[k])?yt[k].join(k==="tags"?", ":" "):text(yt[k]);
   bp.editingPlan={...bp.editingPlan,afterEffectsNotes:text(doc.editing),finalExportSettings:bp.resolution+" · "+bp.frameRate};
   const story={pillar:"Fictional 3D Stories",centralQuestion:"",targetAudience:bp.targetAudience,intendedTakeaway:"",researchSourceIds:[],aiVoiceInstructions:"",approvalStatus:"Draft",versions:[],createdAt:now,isCompleted:false,productionStep:1,...old,
-    id,blueprintId:bp.id,code,title:doc.title,format,logline:bp.shortDescription,uploadDate:date,makeByDate:old?.makeByDate||date,
+    id,packageProject:doc.project_id,blueprintId:bp.id,code,title:doc.title,format,logline:bp.shortDescription,uploadDate:date,makeByDate:old?.makeByDate||date,
     fullScript:bp.script.fullNarration,visualDirectionNotes:bp.creativeDirection,blenderCgiRequirements:text(doc.materials),soundMusicDirection:text(doc.sound_design),productionNotes:text(doc.notes),updatedAt:now,createdBy:owner,
     workflowTasks:tasksFor(doc,owner,old?.workflowTasks),scenes:scenes.map(s=>({id:s.id,sceneNumber:s.sceneNumber,durationSeconds:s.durationSeconds,narration:s.exactNarration,visualDirection:s.visualDescription,camera:s.cameraAngle,audio:s.soundDesign.soundEffects,status:old?.scenes?.find(v=>v.id===s.id)?.status||"Planned"}))};
   check(new TextEncoder().encode(JSON.stringify([bp,story])).length<1850000,"Story exceeds the editor sync limit");
