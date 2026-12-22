@@ -15,7 +15,8 @@ final class PickerSmoke {
         ClipData items=ClipData.newRawUri("story",story);
         items.addItem(new ClipData.Item(sheet));
         items.addItem(new ClipData.Item(sheet));
-        Intent selected=new Intent().setClipData(items);
+        Intent selected=new Intent();
+        selected.setClipData(items);
         if(!Arrays.equals(StudioActivity.selectedFiles(selected,true),new Uri[]{story,sheet})
             || !Arrays.equals(StudioActivity.selectedFiles(selected,false),new Uri[]{story})
             || !Arrays.equals(StudioActivity.selectedFiles(new Intent().setData(zip),true),new Uri[]{zip})
