@@ -49,6 +49,7 @@ import {
 } from "@/components/ui/StudioUI";
 import { BorderGlow, SpecularButton } from "@/components/reactbits";
 import { StoryTools } from "./StoryTools";
+import {displayDate} from "@/lib/displayDate";
 import { newDraft } from "@/lib/studioPreferences";
 import { MediaUpload } from "@/components/MediaUpload";
 import { SceneEditorModal } from "./SceneEditorModal";
@@ -236,6 +237,15 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
   const [selectedDate, setSelectedDate] = useState(() => formatYMD(new Date()));
   const [scheduleError, setScheduleError] = useState<string | null>(null);
   const [scheduledToast, setScheduledToast] = useState<string | null>(null);
+  useEffect(()=>{
+    if(!scheduledToast) return;
+    const id=window.setTimeout(()=>setScheduledToast(null),5000);
+    return ()=>window.clearTimeout(id);
+  },[scheduledToast]);
+  useEffect(()=>{
+    const id=window.setTimeout(()=>setScheduledToast(null),0);
+    return ()=>window.clearTimeout(id);
+  },[selectedBpId]);
   const [scheduledResult, setScheduledResult] = useState<{
     title: string;
     date: string;
@@ -593,7 +603,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
       storyId,
     });
     setScheduledToast(
-      `"${cleanTitle}" scheduled on ${date} in ${channelLabel} Calendar (${activeBp.format})!`
+      `"${cleanTitle}" scheduled on ${displayDate(date)} in ${channelLabel} Calendar (${activeBp.format})!`
     );
   };
 
@@ -824,7 +834,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
         </div>
       )}
 
-      {canEdit && <StoryTools key={activeBp.id} draft={activeBp} owner={channelOwner} rows={visibleBlueprints}
+      {canEdit && <StoryTools key={activeBp.id} draft={activeBp} owner={channelOwner} rows={visibleBlueprints} switchDraft={id=>{setScheduledToast(null);setSelectedBpId(id);setSection("Concept");}}
           author={currentUser} cloud={!!supabaseConnected} patch={patchBp}
           code={"BP-"+String(blueprints.length+1).padStart(3,"0")} open={story=>{
             const next = edited(story);
@@ -834,12 +844,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
         <nav aria-label="Story sections" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-sm font-semibold">{steps.filter(step => step.done).length} of 4 sections filled</span>
-          {visibleBlueprints.length > 1 && (
-            <select aria-label="Open story in this channel" className={inputClass + " max-w-full sm:max-w-xs"}
-              value={activeBp.id} onChange={e => { setSelectedBpId(e.target.value); setSection("Concept"); }}>
-              {visibleBlueprints.map(b => <option key={b.id} value={b.id}>{b.code} · {b.title || "Untitled"}</option>)}
-            </select>
-          )}
+
         </div>
           <div className="grid grid-cols-4 gap-1 sm:gap-2 rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-1">
           {steps.map(({ name, done }, index) => (
@@ -868,7 +873,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                 Story Concept
               </span>
               <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap ${formatTheme.badgeClass}`}>
-                {activeBp.code} · {formatTheme.label}
+                  {formatTheme.label}
               </span>
             </div>
 
@@ -914,7 +919,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
               <span className="rounded-full border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-1.5 text-[11px] font-mono text-[var(--text-muted)] whitespace-nowrap">
                 {activeBp.language} · {activeBp.targetDuration}
               </span>
-              <button
+                  {(!activeBp.productionType || ["Hybrid","3D Animation"].includes(activeBp.productionType)) && <button
                 type="button"
                 onClick={() => {
                   const scenes = activeBp.parts.flatMap((p) => p.scenes);
@@ -952,7 +957,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
               >
                 <Copy className="h-3.5 w-3.5 shrink-0" />
                 {copiedField === "blenderBrief" ? "Copied for Blender!" : "Copy for Blender AI"}
-              </button>
+                  </button>}
             </div>
           </div>
 
@@ -1659,7 +1664,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
               </h3>
               <p className="text-sm text-[var(--text-muted)]">
                 Scheduled on{" "}
-                <strong className="font-mono text-[#16A34A]">{scheduledResult.date}</strong>{" "}
+                <strong className="font-mono text-[#16A34A]">{displayDate(scheduledResult.date)}</strong>{" "}
                 in{" "}
                 <strong className="text-[#2563EB]">{channelLabel} Calendar</strong>{" "}
                 ({scheduledResult.format === "Short" ? "Short Video" : "Long Video"}).
@@ -1696,6 +1701,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                   setSelectedBpId(created.id);
                   setSection("Concept");
                   setCalPreviewOpen(false);
+                  setScheduledToast(null);
                   setScheduledResult(null);
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
@@ -1718,7 +1724,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
               </span>
               :{" "}
               <span className="font-mono text-sm font-bold text-[#16A34A] dark:text-emerald-300">
-                {selectedDate}
+                {displayDate(selectedDate)}
               </span>
             </div>
             <div className="text-[var(--text-muted)]">
@@ -1854,7 +1860,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                 className={primaryBtnClass}
               >
                 <CheckCircle2 className="h-4 w-4" />
-                Keep & Schedule ({selectedDate})
+                Keep & Schedule ({displayDate(selectedDate)})
               </button>
             </div>
           </div>

@@ -7,12 +7,11 @@ import Link from "next/link";
 import {
   Video,
   RefreshCw,
-  TrendingUp,
+
   Eye,
   Film,
   Smartphone,
-  ChevronLeft,
-  ChevronRight,
+
   AlertCircle,
   CheckCircle2,
   ArrowRight,
@@ -33,7 +32,7 @@ import {
   primaryBtnClass,
   secondaryBtnClass,
 } from "@/components/ui/StudioUI";
-import { CountUp } from "@/components/reactbits";
+import {displayDate} from "@/lib/displayDate";
 
 interface ChannelInfo {
   id: string;
@@ -76,15 +75,7 @@ interface UnifiedVideoCard {
   rank: number;
 }
 
-function getScoreBadgeClasses(score: number) {
-  if (score >= 80) {
-    return "border-[#16A34A]/40 bg-[#16A34A]/12 text-[#16A34A] dark:text-emerald-300";
-  }
-  if (score >= 60) {
-    return "border-orange-500/40 bg-orange-500/12 text-orange-600 dark:text-orange-300";
-  }
-  return "border-[#DC2626]/40 bg-[#DC2626]/12 text-[#DC2626] dark:text-rose-300";
-}
+
 
 export default function YouTubeAnalysisPage() {
   const { hydrated, isAdmin, currentUser, adminViewFilter, setAdminViewFilter } = useStudio();
@@ -111,7 +102,9 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
   const { state, hydrated, isAdmin, isStoryCompleted } = useStudio();
   const videoRequest = useRef<AbortController | null>(null);
 
-  const [ytConfigured, setYtConfigured] = useState(false);
+  const [connection,setConnection]=useState<"checking"|"known"|"error">("checking");
+  const [showQueue,setShowQueue]=useState(false);
+  const [failed,setFailed]=useState(false);
   const [channelStatuses, setChannelStatuses] = useState<
     Record<"Shuvashish" | "Advit", { connected: boolean; channel: ChannelInfo | null }>
   >({
@@ -120,6 +113,7 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
   });
   const ytConnected = channelStatuses[activeChannelOwner].connected;
   const channel = channelStatuses[activeChannelOwner].channel;
+  const live=ytConnected && !showQueue;
   const [ytVideos, setYtVideos] = useState<YTVideo[]>([]);
   const [loadingVideos, setLoadingVideos] = useState(false);
   const [videoLookup, setVideoLookup] = useState("");
@@ -157,14 +151,14 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
 
   const activeChannelName = channelLabels[activeChannelOwner];
 
-  const carouselRef = useRef<HTMLDivElement | null>(null);
+
 
   const fetchChannelVideos = useCallback(async (specific?: string) => {
     videoRequest.current?.abort();
     const controller = new AbortController();
     videoRequest.current = controller;
     const { signal } = controller;
-    setLoadingVideos(true);
+    setLoadingVideos(true); setFailed(false); setFeedback(null); setYtVideos([]);
     try {
       const params = new URLSearchParams({ owner: activeChannelOwner });
       if (specific) params.set("video", specific);
@@ -172,12 +166,12 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
       const data = await res.json();
       if (signal.aborted) return;
       if (!res.ok || !data.ok || !Array.isArray(data.videos)) {
-        setFeedback({ ok: false, msg: data.error || "Could not load videos." });
+        setFailed(true); setFeedback({ok:false,msg:specific?"No matching video on this channel. Check the link or refresh.":"Could not load videos. Try Refresh."});
         return;
       }
       setYtVideos(data.videos);
     } catch {
-      if (!signal.aborted) setFeedback({ ok: false, msg: "Failed to load YouTube videos." });
+      if (!signal.aborted) { setFailed(true); setFeedback({ok:false,msg:"Unable to load videos. Try Refresh."}); }
     } finally {
       if (!signal.aborted) setLoadingVideos(false);
     }
@@ -192,7 +186,7 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
       const data = await res.json();
       if (signal.aborted) return;
       if (!res.ok) throw new Error("Channel status unavailable");
-      setYtConfigured(Boolean(data.configured));
+      setConnection("known");
 
       const nextStatuses = {
         Shuvashish: {
@@ -212,7 +206,7 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
         setYtVideos([]);
       }
     } catch {
-      if (!signal.aborted) setFeedback({ ok: false, msg: "Unable to load YouTube channel status." });
+      if (!signal.aborted) setConnection("error");
     }
   }, [isAdmin, fetchChannelVideos]);
   useEffect(() => {
@@ -235,7 +229,7 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
         } else if (params.get("yt_error") === "not_configured") {
           setFeedback({
             ok: false,
-            msg: "Add YOUTUBE_CLIENT_ID & YOUTUBE_CLIENT_SECRET in .env.local to connect YouTube channels.",
+            msg: "YouTube setup is incomplete. Contact the workspace admin.",
           });
         } else if (params.get("yt_error") === "forbidden") {
           setFeedback({
@@ -255,7 +249,7 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
   const unifiedVideos = useMemo<UnifiedVideoCard[]>(() => {
     let cards: Omit<UnifiedVideoCard, "rank">[] = [];
 
-    if (ytConnected && ytVideos.length > 0) {
+    if (live) {
       cards = ytVideos.map((v) => {
         const format: VideoFormat =
           v.title.toLowerCase().includes("#shorts") ||
@@ -274,7 +268,7 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
           title: v.title,
           format,
           thumbnail: v.thumbnail,
-          publishedLabel: v.publishedAt ? v.publishedAt.slice(0, 10) : "Uploaded",
+          publishedLabel: v.publishedAt ? displayDate(v.publishedAt.slice(0,10)) : "Uploaded",
           views: v.views,
           likes: v.likes,
           comments: v.comments,
@@ -318,11 +312,11 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
           thumbnail: bp?.publishing.thumbnailDataUrl || "",
           publishedLabel: isStoryCompleted(st.id)
             ? "Completed"
-            : st.uploadDate || "Scheduled",
+            : displayDate(st.uploadDate) || "Scheduled",
           views: 0,
           likes: 0,
           comments: 0,
-          privacyStatus: isStoryCompleted(st.id) ? "uploaded" : "queue",
+          privacyStatus: isStoryCompleted(st.id) ? "completed" : "queue",
           seoScore: seo.totalScore,
           grade: seo.grade,
         };
@@ -334,7 +328,7 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
       b.views !== a.views ? b.views - a.views : b.seoScore - a.seoScore
     );
     return sorted.map((c, idx) => ({ ...c, rank: idx + 1 }));
-  }, [ytConnected, ytVideos, hydrated, state.stories, activeChannelOwner, isStoryCompleted]);
+  }, [live, ytVideos, hydrated, state.stories, activeChannelOwner, isStoryCompleted]);
 
   const stats = useMemo(() => {
     const total = unifiedVideos.length;
@@ -376,25 +370,19 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
     return unifiedVideos;
   }, [unifiedVideos, filter]);
 
-  const scrollCarousel = (dir: -1 | 1) => {
-    carouselRef.current?.scrollBy({ left: dir * 320, behavior: "smooth" });
-  };
+
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title={`YouTube Analysis — ${activeChannelName}`}
-        subtitle={
-          isAdmin
-            ? `Manage ${activeChannelName} videos. Switch channels from the workspace menu.`
-            : `Dedicated YouTube SEO overview & ranking carousel for ${activeChannelName}.`
-        }
+        title="YouTube Analysis"
+        subtitle={activeChannelName}
         actions={
           ytConnected ? (
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => fetchChannelVideos()}
+              onClick={()=>{setVideoLookup("");setShowQueue(false);void fetchChannelVideos();}}
                 disabled={loadingVideos}
                 className={secondaryBtnClass + " min-h-[40px] px-4 text-xs"}
               >
@@ -427,203 +415,28 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
         </div>
       )}
 
-      {/* 1. TOP HERO: Complete Channel Score & Stats */}
-      <Card className="p-5 space-y-4">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center gap-4 min-w-0">
-            <div
-              className={`flex h-20 w-24 shrink-0 flex-col items-center justify-center rounded-2xl border-2 px-2 text-center font-mono ${getScoreBadgeClasses(
-                stats.avgScore
-              )}`}
-            >
-              <span className="text-3xl font-extrabold leading-none tabular-nums">
-                <CountUp to={stats.avgScore} />
-              </span>
-              <span className="mt-1.5 text-[9px] font-bold uppercase leading-tight tracking-wider">
-                Channel Score
-              </span>
-            </div>
-
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-heading text-lg font-extrabold text-[var(--text-primary)] truncate">
-                  {ytConnected && channel ? channel.title : "Beyond Pixels Studio"}
-                </span>
-                <Badge variant={ytConnected ? "green" : ytConfigured ? "blue" : "amber"}>
-                  {ytConnected ? "YouTube Connected" : ytConfigured ? "OAuth Ready" : "Studio Queue Mode"}
-                </Badge>
-              </div>
-              <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-                {ytConnected && channel
-                  ? `${channel.handle ? `${channel.handle} · ` : ""}${Number(
-                      channel.subscribers
-                    ).toLocaleString()} subscribers · ${Number(channel.views).toLocaleString()} total views`
-                  : "Showing your Studio Queue videos. Connect YouTube OAuth in .env.local to pull live uploaded channel videos."}
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
-            <div className="flex flex-col justify-center rounded-2xl border border-[var(--border-card)] bg-[var(--bg-elevated)] px-4 py-3 min-w-[96px]">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                Uploaded
-              </div>
-              <div className="mt-1 font-mono text-2xl font-extrabold leading-none tabular-nums text-[var(--text-primary)]">
-                <CountUp to={stats.total} />
-              </div>
-            </div>
-            <div className="flex flex-col justify-center rounded-2xl border border-orange-500/35 bg-orange-500/8 px-4 py-3 min-w-[96px]">
-              <div className={`text-[10px] font-bold uppercase tracking-wider ${FORMAT_COLOR_THEMES.Short.accentTextClass}`}>
-                Shorts
-              </div>
-              <div className={`mt-1 font-mono text-2xl font-extrabold leading-none tabular-nums ${FORMAT_COLOR_THEMES.Short.accentTextClass}`}>
-                <CountUp to={stats.shortsCount} />
-              </div>
-            </div>
-            <div className="flex flex-col justify-center rounded-2xl border border-[#7C3AED]/35 bg-[#7C3AED]/8 px-4 py-3 min-w-[96px]">
-              <div className={`text-[10px] font-bold uppercase tracking-wider ${FORMAT_COLOR_THEMES["Long-form"].accentTextClass}`}>
-                Long Videos
-              </div>
-              <div className={`mt-1 font-mono text-2xl font-extrabold leading-none tabular-nums ${FORMAT_COLOR_THEMES["Long-form"].accentTextClass}`}>
-                <CountUp to={stats.longsCount} />
-              </div>
-            </div>
-            <div className="flex flex-col justify-center rounded-2xl border border-[#DC2626]/30 bg-[#DC2626]/8 px-4 py-3 min-w-[96px]">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[#DC2626]">
-                Needs SEO
-              </div>
-              <div className="mt-1 font-mono text-2xl font-extrabold leading-none tabular-nums text-[#DC2626]">
-                <CountUp to={stats.needsSeo} />
-              </div>
-            </div>
-          </div>
+      <Card className="space-y-4 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-heading text-lg font-bold">{live ? channel?.title || activeChannelName : "Studio queue"}</h2>
+          <Badge variant={ytConnected?"green":"amber"}>{connection==="checking"?"Checking connection…":connection==="error"?"Connection unavailable":ytConnected?"YouTube connected":"YouTube not connected"}</Badge>
         </div>
-
-        {/* Short vs Long Performance Comparison Strip */}
-        <div className="grid gap-3 sm:grid-cols-2 border-t border-[var(--border-card)] pt-3.5">
-          <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between rounded-2xl border border-orange-500/30 bg-orange-500/[0.05] px-4 py-2.5 text-xs">
-            <span className={`inline-flex items-center gap-1.5 font-bold ${FORMAT_COLOR_THEMES.Short.accentTextClass}`}>
-              <Smartphone className="h-3.5 w-3.5" /> Shorts Avg
-            </span>
-            <span className="font-mono font-semibold text-[var(--text-primary)]">
-              Score {stats.avgShortScore}/100 · {stats.avgShortViews.toLocaleString()} avg views
-            </span>
-          </div>
-          <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between rounded-2xl border border-[#7C3AED]/30 bg-[#7C3AED]/[0.05] px-4 py-2.5 text-xs">
-            <span className={`inline-flex items-center gap-1.5 font-bold ${FORMAT_COLOR_THEMES["Long-form"].accentTextClass}`}>
-              <Film className="h-3.5 w-3.5" /> Long Video Avg
-            </span>
-            <span className="font-mono font-semibold text-[var(--text-primary)]">
-              Score {stats.avgLongScore}/100 · {stats.avgLongViews.toLocaleString()} avg views
-            </span>
-          </div>
-        </div>
+        {ytConnected && <div role="group" aria-label="Video source" className="studio-switch">
+          {["YouTube uploads","Studio queue"].map((label,i)=><button key={label} aria-pressed={showQueue===!!i} onClick={()=>{setShowQueue(!!i);setFilter("ALL");}}>{label}</button>)}
+        </div>}
+        <p className="text-sm text-[var(--text-muted)]">{live?"SEO scores are estimates. Video formats are inferred from #Shorts.":"These are Studio stories. Uploads and views are not verified."}</p>
+        {live && channel && <p className="text-sm font-semibold">{Number(channel.subscribers).toLocaleString()} subscribers · {Number(channel.views).toLocaleString()} channel views</p>}
+        {stats.total>0 && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {[[live?"Uploads shown":"Stories",stats.total],["Average SEO",stats.avgScore+"/100"],["Needs SEO",stats.needsSeo],["Shorts / Long",stats.shortsCount+" / "+stats.longsCount]].map(([label,value])=>
+            <div key={label} className="rounded-xl bg-[var(--bg-elevated)] p-3"><p className="text-xs text-[var(--text-muted)]">{label}</p><strong className="text-lg">{value}</strong></div>)}
+        </div>}
+        {stats.total>0 && <details>
+          <summary className="cursor-pointer py-3 text-sm font-semibold">Format averages</summary>
+          {[[stats.shortsCount,"Shorts",stats.avgShortScore,stats.avgShortViews],[stats.longsCount,"Long-form",stats.avgLongScore,stats.avgLongViews]].map(([count,label,seo,views])=>Number(count)>0 && <p key={label} className="py-1 text-sm">{label} · SEO {seo}/100{live && " · "+Number(views).toLocaleString()+" avg views"}</p>)}
+        </details>}
       </Card>
-
-      {/* 2. HORIZONTAL SCROLLABLE RANKING CAROUSEL */}
-      {unifiedVideos.length > 0 && (
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 font-heading text-sm font-bold text-[var(--text-primary)]">
-              <TrendingUp className="h-4 w-4 text-[#2563EB]" />
-              Video Ranking Carousel
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => scrollCarousel(-1)}
-                className={secondaryBtnClass + " min-h-[34px] px-2.5"}
-                aria-label="Scroll left"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => scrollCarousel(1)}
-                className={secondaryBtnClass + " min-h-[34px] px-2.5"}
-                aria-label="Scroll right"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-
-          <div
-            ref={carouselRef}
-            className="flex gap-3 overflow-x-auto touch-pan-x -mx-1 px-1 pb-2 snap-x snap-mandatory scroll-smooth"
-          >
-            {unifiedVideos.map((v) => {
-              const theme = getFormatTheme(v.format);
-              return (
-                <Link
-                  key={v.routeId}
-                  href={`/youtube-analysis/${encodeURIComponent(v.routeId)}?owner=${encodeURIComponent(activeChannelOwner)}`}
-                  className={`snap-start shrink-0 w-[250px] sm:w-[270px] rounded-[20px] border bg-[var(--bg-card)] overflow-hidden transition hover:-translate-y-0.5 hover:shadow-md ${
-                    theme.isShort ? "border-orange-500/45" : "border-[#7C3AED]/45"
-                  }`}
-                >
-                  <div
-                    className={`h-1.5 w-full ${
-                      theme.isShort ? "bg-[var(--format-short)]" : "bg-[var(--format-long)]"
-                    }`}
-                  />
-                  <div className="p-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="rounded-full bg-[var(--bg-elevated)] border border-[var(--border-card)] px-2 py-0.5 font-mono text-[11px] font-extrabold text-[var(--text-primary)]">
-                        #{v.rank}
-                      </span>
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${theme.badgeClass}`}
-                      >
-                        {theme.shortLabel}
-                      </span>
-                      <span
-                        className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold ${getScoreBadgeClasses(
-                          v.seoScore
-                        )}`}
-                      >
-                        {v.seoScore}/100
-                      </span>
-                    </div>
-
-                    {v.thumbnail ? (
-                      <StudioImage
-                        src={v.thumbnail}
-                        alt=""
-                        className="h-28 w-full rounded-xl object-cover bg-slate-200"
-                      />
-                    ) : (
-                      <div
-                        className={`h-28 w-full rounded-xl flex items-center justify-center ${
-                          theme.isShort
-                            ? "bg-orange-500/10 text-orange-600"
-                            : "bg-[#7C3AED]/10 text-[#7C3AED]"
-                        }`}
-                      >
-                        {theme.isShort ? <Smartphone className="h-7 w-7" /> : <Film className="h-7 w-7" />}
-                      </div>
-                    )}
-
-                    <div className="font-heading text-xs font-bold text-[var(--text-primary)] line-clamp-2 min-h-[32px]">
-                      {v.title}
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)]">
-                      <span className="inline-flex items-center gap-1">
-                        <Eye className="h-3 w-3" /> {v.views.toLocaleString()}
-                      </span>
-                      <span>{v.publishedLabel}</span>
-                    </div>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
       {/* 3. FILTERABLE UPLOADED VIDEOS GRID */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 gap-2 xl:flex xl:flex-wrap">
           {[
             { key: "ALL", label: `All (${stats.total})` },
             { key: "Short", label: `Short Video (${stats.shortsCount})` },
@@ -642,9 +455,9 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
             return (
               <button
                 key={item.key}
-                type="button"
+                type="button" aria-pressed={active}
                 onClick={() => setFilter(item.key as typeof filter)}
-                className={`min-h-[36px] rounded-full border px-3.5 text-xs font-bold transition ${
+                className={`min-h-11 rounded-xl border px-3.5 text-xs font-bold transition ${
                   active
                     ? activeCls
                     : "border-[var(--border-card)] bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -656,11 +469,11 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
           })}
         </div>
 
-        {ytConnected && (
+        {live && (
           <div className="flex gap-1.5 sm:max-w-xs w-full">
             <input
               className={inputClass + " min-h-[36px] py-1.5 text-xs"}
-              placeholder="Paste YouTube URL / Video ID..."
+              aria-label="Video URL or ID" placeholder="Video URL or ID"
               value={videoLookup}
               onChange={(e) => setVideoLookup(e.target.value)}
             />
@@ -676,15 +489,11 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
         )}
       </div>
 
-      {filteredVideos.length === 0 ? (
+      {live && loadingVideos ? <p role="status">Loading uploads…</p> : live && failed ? <p role="alert">Uploads unavailable. Refresh to try again.</p> : filteredVideos.length === 0 ? (
         <EmptyState
           icon={<Video className="h-6 w-6" />}
-          title="No videos to analyze yet"
-          description={
-            ytConnected
-              ? "Upload a video to your connected YouTube channel or switch filters."
-              : "Create a story in New Story (or connect your YouTube channel above) to inspect its full SEO score and AI suggestions."
-          }
+          title={stats.total?"No matches":live?"No uploads found":"No stories yet"}
+          description={stats.total?"Try another filter.":live?"Check the connected channel or open Studio queue.":"Create a story to review its SEO."}
           action={
             <Link href="/stories" className={primaryBtnClass}>
               Go to New Story
@@ -729,7 +538,7 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
                       {theme.label}
                     </span>
                     <span className="font-mono text-[11px] font-bold text-[var(--text-muted)]">
-                      Rank #{v.rank}
+                  {live?"Views":"SEO"} rank #{v.rank}
                     </span>
                   </div>
 
@@ -737,11 +546,11 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
                     <StudioImage
                       src={v.thumbnail}
                       alt=""
-                      className="h-36 w-full rounded-xl object-cover bg-slate-200"
+                      className="h-20 sm:h-36 w-full rounded-xl object-cover bg-slate-200"
                     />
                   ) : (
                     <div
-                      className={`h-36 w-full rounded-xl flex items-center justify-center ${
+                      className={`h-16 sm:h-36 w-full rounded-xl flex items-center justify-center ${
                         theme.isShort
                           ? "bg-orange-500/10 text-orange-600"
                           : "bg-[#7C3AED]/10 text-[#7C3AED]"
@@ -776,7 +585,7 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
 
                   <div className="flex items-center justify-between border-t border-[var(--border-card)] pt-2.5 text-xs">
                     <span className="font-mono text-[var(--text-muted)] inline-flex items-center gap-1">
-                      <Eye className="h-3.5 w-3.5" /> {v.views.toLocaleString()} · {v.publishedLabel}
+                    {live && <><Eye className="h-3.5 w-3.5" /> {v.views.toLocaleString()} · </>}{v.publishedLabel}
                     </span>
                     <span className="inline-flex items-center gap-1 font-bold text-[#2563EB] group-hover:translate-x-0.5 transition">
                       Analyze <ArrowRight className="h-3.5 w-3.5" />

@@ -64,6 +64,7 @@ export default function SettingsPage() {
     supabaseConnected,
   } = useStudio();
 
+  const [showAccount,setShowAccount]=useState(false);
   const [activeTab, setActiveTab] = useState<"general" | "integrations">("general");
   const { adminViewFilter } = useStudio();
   const owner = isAdmin ? adminViewFilter : currentUser;
@@ -185,7 +186,7 @@ export default function SettingsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Settings"
-        subtitle="Account password management, workspace preferences, and live integrations."
+        subtitle="Manage your workspace, channels and account."
       />
 
       {/* Settings Tabs */}
@@ -193,19 +194,19 @@ export default function SettingsPage() {
         <button
           type="button"
           onClick={() => setActiveTab("general")}
-          className={`inline-flex min-h-[38px] items-center gap-2 rounded-full px-4 text-xs font-bold transition ${
+          className={`inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-xs font-bold transition ${
             activeTab === "general"
               ? "bg-[#2563EB] text-white shadow-sm shadow-[#2563EB]/25"
               : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           }`}
         >
           <SettingsIcon className="h-3.5 w-3.5" />
-          Account &amp; Workspace
+          Preferences
         </button>
         <button
           type="button"
           onClick={() => setActiveTab("integrations")}
-          className={`inline-flex min-h-[38px] items-center gap-2 rounded-full px-4 text-xs font-bold transition ${
+          className={`inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-xs font-bold transition ${
             activeTab === "integrations"
               ? "bg-[#2563EB] text-white shadow-sm shadow-[#2563EB]/25"
               : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -248,15 +249,10 @@ export default function SettingsPage() {
                   </Badge>
                 </div>
                 <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                  {supaStatus?.message ||
-                    (supabaseConnected
-                      ? "Cloud PostgreSQL sync is active for stories, blueprints & users."
-                      : "Running on local browser storage. Check Supabase environment keys.")}
+                  {(supaStatus?.connected ?? supabaseConnected) ? "Cloud storage is available." : "Cloud storage is unavailable. Check your connection."}
                 </p>
               </div>
-              <div className="border-t border-[var(--border-card)] pt-3 text-[11px] font-mono text-[var(--text-muted)]">
-                Mode: {supaStatus?.connected ?? supabaseConnected ? "Cloud Sync (PostgreSQL)" : "Local Fallback"}
-              </div>
+
             </Card>
 
             {/* 2. Gemini AI Card */}
@@ -273,13 +269,11 @@ export default function SettingsPage() {
                 </div>
                 <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                   {supaStatus?.geminiConfigured
-                  ? "Key configured. Availability is checked when you use AI."
-                    : "GEMINI_API_KEY is missing in environment variables."}
+                    ? "AI writing is configured. Availability is checked when you use it."
+                    : "AI writing is not configured. Contact the workspace admin."}
                 </p>
               </div>
-              <div className="border-t border-[var(--border-card)] pt-3 text-[11px] font-mono text-[var(--text-muted)]">
-                Key Status: {supaStatus?.geminiConfigured ? "Configured (Server-side)" : "Missing"}
-              </div>
+
             </Card>
 
             {/* 3. YouTube Data API Card */}
@@ -303,7 +297,7 @@ export default function SettingsPage() {
                       ? "Connected"
                       : ytStatus?.oauthConfigured
                       ? "Ready to Connect"
-                      : "OAuth Not Set"}
+                      : "Setup required"}
                   </Badge>
                 </div>
                 <div className="space-y-2">
@@ -342,20 +336,18 @@ export default function SettingsPage() {
                     <p className="text-xs text-[var(--text-muted)]">
                       {ytStatus?.oauthConfigured
                         ? "Connect your YouTube channel to sync videos & SEO."
-                        : "Set YOUTUBE_CLIENT_ID & YOUTUBE_CLIENT_SECRET in environment."}
+                        : "Ask your workspace admin to finish YouTube setup."}
                     </p>
                   )}
                 </div>
               </div>
               <div className="border-t border-[var(--border-card)] pt-3 flex items-center justify-between text-[11px]">
-                <span className="font-mono text-[var(--text-muted)]">
-                  OAuth: {ytStatus?.oauthConfigured ? "Ready" : "Missing Keys"}
-                </span>
+
                 <Link
                   href="/youtube-analysis"
                   className="inline-flex items-center gap-1 font-semibold text-[#2563EB] hover:underline"
                 >
-                  Open YT Analysis
+                  Open YouTube Analysis
                   <ExternalLink className="h-3 w-3" />
                 </Link>
               </div>
@@ -364,8 +356,38 @@ export default function SettingsPage() {
         </div>
       ) : (
         <>
-
-      {/* Account Password Change & Reset (Role-Restricted) */}
+      <Card className="space-y-4 p-5">
+        <h2 className="font-heading font-semibold">Workspace · Beyond Pixels Studio</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="owner-display" className={labelClass}>Owner Display Name</label>
+              <input id="owner-display"
+                className={inputClass}
+                disabled={!canEdit}
+                value={state.settings.ownerName}
+                onChange={(e) =>
+                  updateState((prev) => ({
+                    ...prev,
+                    settings: { ...prev.settings, ownerName: e.target.value },
+                  }))
+                }
+              />
+            </div>
+            </div>
+      </Card>
+      <Card className="space-y-3 p-5">
+            {owner === "ALL" || owner === "Yuvraj" ? <p>Choose a channel to edit its defaults.</p> : <ChannelDefaults key={owner} owner={owner} />}
+      </Card>
+      <Card className="p-5">
+        <h2 className="font-heading font-semibold">Overview alerts</h2>
+        <label className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" checked={state.settings.deadlineAlerts} onChange={(event) => { const checked = event.target.checked; updateState((prev) => ({ ...prev, settings: { ...prev.settings, deadlineAlerts: checked } })); }} className="h-5 w-5 accent-blue-600" /> Show deadline alerts</label>
+        <label className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" checked={state.settings.reviewAlerts} onChange={(event) => { const checked = event.target.checked; updateState((prev) => ({ ...prev, settings: { ...prev.settings, reviewAlerts: checked } })); }} className="h-5 w-5 accent-blue-600" /> Show video review alerts</label>
+        <p className="text-xs text-[var(--text-muted)]">Preferences are stored on this browser. No background notifications are sent.</p>
+      </Card>
+      <section className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)]">
+        <button type="button" aria-expanded={showAccount} onClick={()=>setShowAccount(v=>!v)} className="flex items-center justify-between w-full p-5 text-left font-semibold">{isAdmin?"Team & account security":"Account security"}<span aria-hidden="true">{showAccount?"−":"+"}</span></button>
+        {showAccount && (
+      
       <Card className="p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-heading text-base font-semibold text-[var(--text-primary)]">
@@ -374,7 +396,7 @@ export default function SettingsPage() {
           </div>
           <Badge variant={supabaseConnected ? "green" : "amber"}>
             <ShieldCheck className="h-3 w-3" />
-            {supabaseConnected ? "Supabase Auth Store" : "Server Session"}
+            {supabaseConnected ? "Cloud account" : "Local session"}
           </Badge>
         </div>
 
@@ -479,49 +501,15 @@ export default function SettingsPage() {
                 handlePasswordSubmit("reset");
               }
             }}
-            className={secondaryBtnClass}
+                className={secondaryBtnClass+" reset-action"}
           >
             <RotateCcw className="h-4 w-4" />
             Reset to Default
           </button>}
         </div>
       </Card>
-
-      <div className="grid gap-5">
-        {/* Workspace & Preferences */}
-        <Card className="p-5 space-y-4">
-          <div className="flex items-center gap-2 font-heading text-base font-semibold text-[var(--text-primary)]">
-            <SettingsIcon className="h-4 w-4 text-[#2563EB]" />
-            Workspace & User Preferences
-          </div>
-          <div>
-            <label className={labelClass}>Workspace Name (Fixed)</label>
-            <input
-              className={inputClass + " opacity-75 cursor-not-allowed"}
-              readOnly
-              disabled
-              value="Beyond Pixels Studio"
-            />
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className={labelClass}>Owner Display Name</label>
-              <input
-                className={inputClass}
-                disabled={!canEdit}
-                value={state.settings.ownerName}
-                onChange={(e) =>
-                  updateState((prev) => ({
-                    ...prev,
-                    settings: { ...prev.settings, ownerName: e.target.value },
-                  }))
-                }
-              />
-            </div>
-            </div>
-            {owner === "ALL" || owner === "Yuvraj" ? <p>Choose a channel to edit its defaults.</p> : <ChannelDefaults key={owner} owner={owner} />}
-        </Card>
-      </div>
+      )}
+      </section>
         </>
       )}
     </div>

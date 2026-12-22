@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import {displayDate} from "@/lib/displayDate";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -53,12 +54,14 @@ export default function DashboardPage() {
 
   const [quickSaveError, setQuickSaveError] = useState<string | null>(null);
   const [selectedDateStr, setSelectedDateStr] = useState<string | null>(null);
+  const [agendaDate,setAgendaDate]=useState("");
   const [quickFormat, setQuickFormat] = useState<VideoFormat>("Short");
   const [quickTitle, setQuickTitle] = useState("");
   const [quickNotes, setQuickNotes] = useState("");
   const [quickOwner, setQuickOwner] = useState<"Shuvashish" | "Advit">("Shuvashish");
 
   const openDateModal = (dateStr: string) => {
+    setAgendaDate(dateStr);
     setSelectedDateStr(dateStr);
     setQuickTitle("");
     setQuickNotes("");
@@ -199,7 +202,7 @@ export default function DashboardPage() {
 
   const shiftMonth = (dir: -1 | 1) => {
     const next = shiftCalendarMonth(cursorDate, dir);
-    setCursorDate(next);
+    setAgendaDate(""); setCursorDate(next);
   };
 
   if (!hydrated) {
@@ -232,20 +235,20 @@ export default function DashboardPage() {
 
       {quickSaveError && <div role="alert" className="rounded-xl border border-red-500/40 p-3 text-sm text-[var(--text-primary)]">{quickSaveError}</div>}
       {[{label:"Overdue",list:overdue},{label:"Due today",list:due}].map(({label,list})=>list.length>0 &&
-        <details open={label==="Due today"} key={label} className={`rounded-xl border px-4 ${label==="Overdue" ? "border-rose-500/30 bg-rose-500/5" : "border-blue-500/25 bg-blue-500/5"}`}>
+        <details open key={label} className={`rounded-xl border px-4 ${label==="Overdue" ? "border-rose-500/30 bg-rose-500/5" : "border-blue-500/25 bg-blue-500/5"}`}>
           <summary className="cursor-pointer py-3 text-sm font-semibold">{label} ({list.length})</summary>
-          {list.map(s=><Link key={s.id} className="flex items-center justify-between gap-3 border-t border-current/10 py-3 text-sm hover:underline" href={"/stories/"+encodeURIComponent(s.id)}><span className="truncate font-medium">{s.title}</span><span className="shrink-0 text-xs text-[var(--text-muted)]">{s.uploadDate}</span></Link>)}
+          {list.map(s=><Link key={s.id} className="flex items-center justify-between gap-3 border-t border-current/10 py-3 text-sm hover:underline" href={"/stories/"+encodeURIComponent(s.id)}><span className="truncate font-medium">{s.title}</span><span className="shrink-0 text-xs text-[var(--text-muted)]">{displayDate(s.uploadDate)}</span></Link>)}
         </details>
       )}
       {(nextShort || nextLong) && (
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          <Link
+        <div className={nextLong && nextShort ? "grid gap-2.5 sm:grid-cols-2":"grid"}>
+          {nextLong && <Link
             href={nextLong ? `/stories/${nextLong.id}` : "/stories"}
             className={`flex items-center justify-between gap-3 rounded-[20px] border px-4 py-3 transition ${FORMAT_COLOR_THEMES["Long-form"].softLinkClass}`}
           >
             <div className="min-w-0">
               <div className={`text-[10px] font-bold uppercase tracking-wider ${FORMAT_COLOR_THEMES["Long-form"].accentTextClass}`}>
-                Next Upcoming Long Video
+                Next long video
               </div>
               <div className="mt-0.5 truncate font-heading text-sm font-bold text-[var(--text-primary)]">
                 {nextLong ? nextLong.title : "None scheduled — add in New Story"}
@@ -253,18 +256,17 @@ export default function DashboardPage() {
             </div>
             {nextLong?.uploadDate && (
               <span className={`shrink-0 rounded-full px-2.5 py-1 font-mono text-[11px] font-bold ${FORMAT_COLOR_THEMES["Long-form"].datePillClass}`}>
-                {nextLong.uploadDate}
+                {displayDate(nextLong.uploadDate)}
               </span>
             )}
-          </Link>
-
-          <Link
+          </Link>}
+          {nextShort && <Link
             href={nextShort ? `/stories/${nextShort.id}` : "/stories"}
             className={`flex items-center justify-between gap-3 rounded-[20px] border px-4 py-3 transition ${FORMAT_COLOR_THEMES.Short.softLinkClass}`}
           >
             <div className="min-w-0">
               <div className={`text-[10px] font-bold uppercase tracking-wider ${FORMAT_COLOR_THEMES.Short.accentTextClass}`}>
-                Next Upcoming Short Video
+                Next short video
               </div>
               <div className="mt-0.5 truncate font-heading text-sm font-bold text-[var(--text-primary)]">
                 {nextShort ? nextShort.title : "None scheduled — add in New Story"}
@@ -272,10 +274,10 @@ export default function DashboardPage() {
             </div>
             {nextShort?.uploadDate && (
               <span className={`shrink-0 rounded-full px-2.5 py-1 font-mono text-[11px] font-bold ${FORMAT_COLOR_THEMES.Short.datePillClass}`}>
-                {nextShort.uploadDate}
+                {displayDate(nextShort.uploadDate)}
               </span>
             )}
-          </Link>
+          </Link>}
         </div>
       )}
 
@@ -299,7 +301,7 @@ export default function DashboardPage() {
             >
               <ChevronRight className="size-5 shrink-0" />
             </button>
-            <button type="button" onClick={()=>setCursorDate(new Date(todayDate))} className={secondaryBtnClass+" calendar-today"}>Today</button>
+            <button type="button" onClick={()=>{setAgendaDate(todayYMD);setCursorDate(new Date(todayDate));}} className={secondaryBtnClass+" calendar-today"}>Today</button>
           </div>
           <div role="group" aria-label="Filter videos" className="grid w-full grid-cols-3 gap-1 rounded-xl bg-[var(--bg-page)] p-1 sm:w-auto">
             {(["ALL","Short","Long-form"] as const).map((format,i)=>
@@ -352,7 +354,7 @@ export default function DashboardPage() {
               : upcomingShort
               ? FORMAT_COLOR_THEMES.Short.solidCellClass
               : pastCompleted
-              ? "border-[#DC2626] bg-[#DC2626] text-white shadow-md shadow-[#DC2626]/20"
+                  ? "border-emerald-700 bg-emerald-700 text-white"
               : onlyCompleted
               ? "border-slate-300 bg-slate-200 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
               : isToday
@@ -461,7 +463,7 @@ export default function DashboardPage() {
             <span className={`h-2.5 w-2.5 rounded-full ${FORMAT_COLOR_THEMES.Short.dotClass}`} /> Short
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#DC2626]" /> Past completed
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-700" /> Past completed
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-slate-400 dark:bg-slate-600" /> Completed
@@ -469,11 +471,19 @@ export default function DashboardPage() {
         </div>
       </Card>
 
+      {agendaDate && calendarStories.some(s=>s.uploadDate===agendaDate) && <Card className="p-4">
+        <h2 className="font-heading font-bold">{displayDate(agendaDate)}</h2>
+        {calendarStories.filter(s=>s.uploadDate===agendaDate).map(s=>
+          <Link key={s.id} className="mt-2 flex min-h-11 items-center justify-between gap-3 border-t border-[var(--border-card)] py-2 text-sm" href={"/stories/"+encodeURIComponent(s.id)}>
+            <span className="min-w-0 break-words font-semibold">{s.title}</span>
+            <span className="shrink-0 text-xs text-[var(--text-muted)]">{s.format} · {isStoryCompleted(s.id)?"Done":s.uploadDate!<todayYMD?"Overdue":"Scheduled"}</span>
+          </Link>)}
+      </Card>}
       {/* Date Click Modal: View Existing & Quick-Create Extra Short / Long Story */}
       <Modal
         open={Boolean(selectedDateStr)}
         onClose={() => setSelectedDateStr(null)}
-        title={selectedDateStr ? `Schedule on ${selectedDateStr}` : "Schedule Story"}
+        title={selectedDateStr ? `Schedule on ${displayDate(selectedDateStr)}` : "Schedule Story"}
         maxWidth="max-w-lg"
       >
         {selectedDateStr && (
@@ -511,7 +521,7 @@ export default function DashboardPage() {
             {/* Quick Add Extra Short / Long Story */}
             <div className="space-y-3 border-t border-[var(--border-card)] pt-3">
               <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                Add New / Extra Video on {selectedDateStr}
+                Add video · {displayDate(selectedDateStr)}
               </div>
 
               <div className="grid grid-cols-2 gap-2">

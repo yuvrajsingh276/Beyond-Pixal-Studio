@@ -1,6 +1,7 @@
 "use client";
 
 import { Layers, History, Images, MessageSquare } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { inputClass, secondaryBtnClass as button } from "@/components/ui/StudioUI";
 import type { BlueprintStory } from "@/types/blueprint";
@@ -11,6 +12,7 @@ type Props = {
   draft:BlueprintStory; rows:BlueprintStory[]; owner:string; author:string;
   code:string; cloud:boolean; patch:(changes:Partial<BlueprintStory>)=>void;
   open:(story:BlueprintStory)=>void;
+  switchDraft:(id:string)=>void;
 };
 
 function copy(entry:Entry, owner:string, code:string):BlueprintStory {
@@ -29,7 +31,7 @@ function copy(entry:Entry, owner:string, code:string):BlueprintStory {
     publishing:{...source.publishing,publishingDate:"",youtubeUrl:"",publishingStatus:"Draft"}};
 }
 
-export function StoryTools({draft,rows,owner,author,code,cloud,patch,open}:Props) {
+export function StoryTools({switchDraft,draft,rows,owner,author,code,cloud,patch,open}:Props) {
   const key = "bps_story_tools_v1:"+owner;
   const [entries,setEntries] = useState<Entry[]>([]);
   const [name,setName] = useState("");
@@ -78,8 +80,19 @@ export function StoryTools({draft,rows,owner,author,code,cloud,patch,open}:Props
   return <details className="story-tools rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] px-4 text-sm" onToggle={e=>{
     if(e.currentTarget.open) try { setEntries(read()); } catch { setMessage("Cannot read saved versions."); }
   }}>
-    <summary className="cursor-pointer py-3 font-semibold"><Layers size={18}/><span>Story tools<span className="text-xs font-medium text-[var(--text-muted)] sm:inline"> · Versions, templates, assets & comments</span></span></summary>
+    <summary className="cursor-pointer text-sm font-semibold"><Layers size={18}/>Story tools <span className="text-xs font-normal text-[var(--text-muted)]">Drafts & resources</span></summary>
     <div className="space-y-0">
+      <details>
+        <summary className="py-3 font-medium">Drafts</summary>
+        <div className="max-h-56 overflow-y-auto">
+          {rows.filter(b=>b.createdBy===owner && !b.storyId && b.id!==draft.id).map(b=>
+            <button type="button" key={b.id} onClick={()=>switchDraft(b.id)} className="flex min-h-11 w-full items-center justify-between gap-3 border-t border-[var(--border-card)] text-left">
+              <span className="truncate">{b.title||"Untitled"}</span><span className="text-xs text-[var(--text-muted)]">{b.code}</span>
+            </button>)}
+          {!rows.some(b=>b.createdBy===owner&&!b.storyId&&b.id!==draft.id)&&<p>No other drafts in this channel.</p>}
+        </div>
+        <Link className="inline-flex min-h-11 items-center font-semibold underline" href="/production">View scheduled stories</Link>
+      </details>
       <details>
         <summary className="cursor-pointer py-3 font-medium"><History size={18}/>Version history & templates</summary>
         <p className="mb-3">Manual snapshots on this device. Open as a new draft without a schedule, team history or video link.</p>
