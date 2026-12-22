@@ -1664,7 +1664,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
               </h3>
               <p className="text-sm text-[var(--text-muted)]">
                 Scheduled on{" "}
-                <strong className="font-mono text-[#16A34A]">{scheduledResult.date}</strong>{" "}
+                <strong className="font-mono text-[#16A34A]">{displayDate(scheduledResult.date)}</strong>{" "}
                 in{" "}
                 <strong className="text-[#2563EB]">{channelLabel} Calendar</strong>{" "}
                 ({scheduledResult.format === "Short" ? "Short Video" : "Long Video"}).
@@ -1701,6 +1701,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                   setSelectedBpId(created.id);
                   setSection("Concept");
                   setCalPreviewOpen(false);
+                  setScheduledToast(null);
                   setScheduledResult(null);
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
@@ -1723,7 +1724,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
               </span>
               :{" "}
               <span className="font-mono text-sm font-bold text-[#16A34A] dark:text-emerald-300">
-                {selectedDate}
+                {displayDate(selectedDate)}
               </span>
             </div>
             <div className="text-[var(--text-muted)]">
@@ -1859,7 +1860,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                 className={primaryBtnClass}
               >
                 <CheckCircle2 className="h-4 w-4" />
-                Keep & Schedule ({selectedDate})
+                Keep & Schedule ({displayDate(selectedDate)})
               </button>
             </div>
           </div>

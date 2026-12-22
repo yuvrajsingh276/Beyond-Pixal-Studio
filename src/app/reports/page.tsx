@@ -21,6 +21,7 @@ function deadlineLabel(days: number) {
 
 export default function ReportsPage() {
   const { state, hydrated, isStoryCompleted, isVisibleToViewer, currentUser, isAdmin, adminViewFilter } = useStudio();
+  const [activityLimit,setActivityLimit]=useState(6);
   const [tab,setTab]=useState("Analytics");
   const [today, setToday] = useState(() => localDateKey(new Date()));
   const [period, setPeriod] = useState<ReportPeriod>("all");
@@ -66,9 +67,13 @@ export default function ReportsPage() {
       </Card>
       <Card className="space-y-4 p-4">
         <SectionTitle icon={<ClipboardList className="h-5 w-5 text-blue-600 dark:text-blue-300" />} title="Format and task breakdown" />
+        {metrics.total>0 && <div role="img" aria-label={metrics.shorts+" shorts and "+metrics.longs+" long videos"} className="flex h-3 overflow-hidden rounded-full">
+          <span className="bg-orange-600" style={{width:100*metrics.shorts/metrics.total+"%"}}/>
+          <span className="flex-1 bg-violet-600"/>
+        </div>}
         <div className="grid grid-cols-2 gap-3">
-          <div className="rounded-xl bg-[var(--bg-elevated)] p-3"><p className="text-xl font-bold">{metrics.shorts}</p><p className="text-sm">Shorts</p></div>
-          <div className="rounded-xl bg-[var(--bg-elevated)] p-3"><p className="text-xl font-bold">{metrics.longs}</p><p className="text-sm">Long-form</p></div>
+          <div className="rounded-xl bg-[var(--bg-elevated)] p-3"><p className="text-xl font-bold">{metrics.shorts}</p><p className="text-sm text-orange-800 dark:text-orange-300">Shorts</p></div>
+          <div className="rounded-xl bg-[var(--bg-elevated)] p-3"><p className="text-xl font-bold">{metrics.longs}</p><p className="text-sm text-violet-800 dark:text-violet-300">Long-form</p></div>
           <div className="rounded-xl bg-[var(--bg-elevated)] p-3"><p className="text-xl font-bold">{metrics.openTasks}</p><p className="text-sm">Open tasks</p></div>
           <div className="rounded-xl bg-[var(--bg-elevated)] p-3"><p className="text-xl font-bold">{metrics.review}</p><p className="text-sm">Awaiting review</p></div>
         </div>
@@ -100,7 +105,8 @@ export default function ReportsPage() {
       <p className="text-xs text-[var(--text-muted)]">Recent actions on this browser only. Not a shared cloud audit log.</p>
       <label className={labelClass}>Search activity<input className={inputClass} value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder="Action, module or user" /></label>
       {activity.length === 0 && <p className="text-sm text-[var(--text-muted)]">No matching local activity.</p>}
-      <ul className="divide-y divide-[var(--border-card)]">{activity.map((entry) => <li key={entry.id} className="py-3"><p className="break-words text-sm font-semibold">{entry.action}</p><p className="text-xs text-[var(--text-muted)]">{entry.actor || "Legacy entry"} · {entry.module} · {new Date(entry.timestamp).toLocaleString()}</p></li>)}</ul>
+      <ul className="divide-y divide-[var(--border-card)]">{activity.slice(0,activityLimit).map((entry) => <li key={entry.id} className="py-3"><p className="break-words text-sm font-semibold">{entry.action}</p><p className="text-xs text-[var(--text-muted)]">{entry.actor || "Legacy entry"} · {entry.module} · {new Date(entry.timestamp).toLocaleString()}</p></li>)}</ul>
+      {activity.length>activityLimit && <button className={secondaryBtnClass} onClick={()=>setActivityLimit(n=>n+6)}>Show more activity</button>}
     </Card>)}
   </div>;
 }

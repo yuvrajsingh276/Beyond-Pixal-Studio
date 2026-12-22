@@ -202,7 +202,7 @@ export default function OverviewPage() {
 
       {((state.settings.deadlineAlerts && alerts.length > 0) || (state.settings.reviewAlerts && reviewCount > 0)) && (
         <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
-          <div className="space-y-1">
+          <div className="min-w-0 flex-auto space-y-1">
             <h2 className="font-heading text-base font-bold">Needs attention</h2>
             {state.settings.deadlineAlerts && alerts.length > 0 && <p className="text-sm text-[var(--text-muted)]">{overdueCount} overdue · {alerts.length - overdueCount} due in the next 7 days</p>}
             {state.settings.deadlineAlerts && alerts.slice(0,3).map(item=><Link className="flex min-h-11 items-center justify-between gap-3 border-t border-[var(--border-card)] text-sm" key={item.id} href={"/stories/"+encodeURIComponent(item.storyId)}><span className="truncate font-semibold">{item.title}</span><span className={item.daysLeft<0?"shrink-0 text-rose-700 dark:text-rose-300":"shrink-0"}>{displayDate(item.date)}</span></Link>)}

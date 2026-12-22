@@ -185,7 +185,10 @@ try {
   await visible(page.getByText("YouTube Channel 1",{exact:true}).first());
   await visible(page.getByRole("link").filter({hasText:title}).first());
   assert.equal(await page.getByText("Channel Score",{exact:true}).count(),0);
+  await page.setViewportSize({width:360,height:800});
+  assert.ok(await page.locator("main").evaluate(el=>el.scrollWidth<=el.clientWidth+1),"Queue overflow");
   await page.screenshot({path:artifacts+"/youtube-queue.png",fullPage:true});
+  await page.setViewportSize({width:1440,height:900});
   await page.route("**/api/youtube/status**",route=>route.fulfill({json:{configured:true,channels:{Shuvashish:{connected:true,channel:{title:"Demo",views:"120",subscribers:"4"}}}}}));
   await page.route("**/api/youtube/videos?**",route=>route.fulfill({json:{ok:true,videos:[]}}));
   await page.reload();
@@ -220,7 +223,9 @@ try {
   await channel.selectOption("Shuvashish");
   await go("/settings");
   await visible(page.getByLabel("Show deadline alerts"));
+  await page.setViewportSize({width:360,height:800});
   await page.screenshot({path:artifacts+"/settings.png",fullPage:true});
+  await page.setViewportSize({width:1440,height:900});
   await page.getByText("Team & account security",{exact:true}).click();
   await visible(page.getByLabel("Current Password"));
   await visible(page.getByRole("button",{name:"Reset to Default"}));
@@ -275,6 +280,14 @@ try {
   await page.getByRole("button",{name:"Save as new draft"}).click();
   assert.equal(await storyTitle.inputValue(),"AI version");
   assert.ok(await page.evaluate(()=>JSON.parse(localStorage.getItem("bps_blueprints_v2")).some(b=>b.title==="Keep my original")));
+  await page.getByRole("button",{name:"Review & Schedule"}).click();
+  await page.getByRole("button",{name:/Keep & Schedule/}).click();
+  await page.getByRole("button",{name:"Create Another Story"}).click();
+  await page.getByText(/"AI version" scheduled on/).waitFor({state:"hidden",timeout:1500});
+  await page.locator("summary").filter({hasText:"Story tools"}).click();
+  await page.getByText("Drafts",{exact:true}).click();
+  await page.getByRole("button",{name:/Keep my original/}).click();
+  assert.equal(await storyTitle.inputValue(),"Keep my original");
   await go("/settings");
   await page.getByRole("button",{name:"Sign Out",exact:true}).click();
   await visible(page.getByRole("button",{name:"Sign In as Yuvraj"}));

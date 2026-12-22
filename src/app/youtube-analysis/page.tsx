@@ -423,12 +423,16 @@ function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashi
         {ytConnected && <div role="group" aria-label="Video source" className="studio-switch">
           {["YouTube uploads","Studio queue"].map((label,i)=><button key={label} aria-pressed={showQueue===!!i} onClick={()=>{setShowQueue(!!i);setFilter("ALL");}}>{label}</button>)}
         </div>}
-        <p className="text-sm text-[var(--text-muted)]">{live?"SEO scores are estimates for the videos loaded below.":"These are Studio stories. Uploads and views are not verified."}</p>
+        <p className="text-sm text-[var(--text-muted)]">{live?"SEO scores are estimates. Video formats are inferred from #Shorts.":"These are Studio stories. Uploads and views are not verified."}</p>
         {live && channel && <p className="text-sm font-semibold">{Number(channel.subscribers).toLocaleString()} subscribers · {Number(channel.views).toLocaleString()} channel views</p>}
         {stats.total>0 && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {[[live?"Uploads shown":"Stories",stats.total],["Average SEO",stats.avgScore+"/100"],["Needs SEO",stats.needsSeo],["Shorts / Long",stats.shortsCount+" / "+stats.longsCount]].map(([label,value])=>
             <div key={label} className="rounded-xl bg-[var(--bg-elevated)] p-3"><p className="text-xs text-[var(--text-muted)]">{label}</p><strong className="text-lg">{value}</strong></div>)}
         </div>}
+        {stats.total>0 && <details>
+          <summary className="cursor-pointer py-3 text-sm font-semibold">Format averages</summary>
+          {[[stats.shortsCount,"Shorts",stats.avgShortScore,stats.avgShortViews],[stats.longsCount,"Long-form",stats.avgLongScore,stats.avgLongViews]].map(([count,label,seo,views])=>Number(count)>0 && <p key={label} className="py-1 text-sm">{label} · SEO {seo}/100{live && " · "+Number(views).toLocaleString()+" avg views"}</p>)}
+        </details>}
       </Card>
       {/* 3. FILTERABLE UPLOADED VIDEOS GRID */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
