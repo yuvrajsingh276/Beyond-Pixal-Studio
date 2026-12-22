@@ -1,3 +1,4 @@
+import { mergeFeedback } from "@/lib/draftSync";
 import { NextResponse } from "next/server";
 import { getStudioSessionUser, isStudioUsername } from "@/lib/studioSession";
 import {
@@ -50,7 +51,7 @@ export async function POST(req: Request) {
   try {
     const parsedBody = await readJsonBody<{
       stories?: Array<{ id: string; code: string; title: string; format: string; uploadDate?: string; createdBy?: string; completed?: boolean; isCompleted?: boolean; videoReview?: unknown; workflowTasks?: unknown }>;
-      blueprints?: Array<{ id: string; code: string; title: string; format: string; createdBy?: string }>;
+      blueprints?: Array<{ comments?: unknown; id: string; code: string; title: string; format: string; createdBy?: string }>;
     }>(req, 2 * 1024 * 1024);
     if (!parsedBody.ok) {
       return NextResponse.json({ ok: false, error: parsedBody.status === 413 ? "Sync payload is too large." : "Invalid sync request." }, { status: parsedBody.status });
@@ -158,11 +159,18 @@ export async function POST(req: Request) {
     }
 
     if (body.blueprints?.length) {
+      const {data:prior,error:readError} = await supabase.from("story_blueprints")
+        .select("id,created_by,payload").in("id",body.blueprints.map(b=>b.id));
+      if(readError) return NextResponse.json({ok:false,error:"Unable to load team feedback."},{status:500});
+      const existing = new Map((prior ?? []).map(row=>[row.id,row] as const));
       const rows = body.blueprints.filter((b) => isAdmin || !b.createdBy || b.createdBy === user).map((b) => ({
         id: b.id, code: b.code || "BP-001", title: b.title || "Untitled",
         format: b.format === "Short" ? "Short" : "Long-form",
         created_by: isAdmin && b.createdBy ? b.createdBy : user,
-        payload: { ...b, createdBy: isAdmin && b.createdBy ? b.createdBy : user },
+        payload: { ...b, comments:mergeFeedback(
+          existing.get(b.id)?.created_by === (isAdmin && b.createdBy ? b.createdBy : user)
+            ? existing.get(b.id)?.payload?.comments : [], b.comments, user, new Date().toISOString()),
+          createdBy: isAdmin && b.createdBy ? b.createdBy : user },
         updated_at: new Date().toISOString(),
       }));
       if (rows.length) {

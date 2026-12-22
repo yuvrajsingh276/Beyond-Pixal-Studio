@@ -1,7 +1,7 @@
 name: Studio validation
 on:
   pull_request:
-    branches: [main, fix/phase-1-critical-ux, feat/phase-2-mobile-ux, feat/phase-3-production-workflow, feat/phase-4-insights-and-scheduling, fix/phase-5-final-quality]
+    branches: [main, fix/phase-1-critical-ux, feat/phase-2-mobile-ux, feat/phase-3-production-workflow, feat/phase-4-insights-and-scheduling, fix/phase-5-final-quality, fix/studio-mobile-navigation-and-validation, feat/phase-7-8-reliability-workflow]
   workflow_dispatch:
 permissions:
   contents: read

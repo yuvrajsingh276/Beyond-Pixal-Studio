@@ -1,5 +1,7 @@
 "use client";
 
+import { StudioImage } from "@/components/StudioImage";
+
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -31,7 +33,6 @@ import { VideoFormat } from "@/types/studio";
 import { FORMAT_COLOR_THEMES, getFormatTheme } from "@/lib/formatColors";
 import {
   EMPTY_BLUEPRINT_TEMPLATE,
-  createEmptyBlueprint,
   createEmptyScene,
 } from "@/data/blueprintSample";
 import { parseBlueprintMarkdown } from "@/lib/blueprintMarkdown";
@@ -47,8 +48,12 @@ import {
   secondaryBtnClass,
 } from "@/components/ui/StudioUI";
 import { BorderGlow, SpecularButton } from "@/components/reactbits";
+import { StoryTools } from "./StoryTools";
+import { newDraft } from "@/lib/studioPreferences";
+import { MediaUpload } from "@/components/MediaUpload";
 import { SceneEditorModal } from "./SceneEditorModal";
-import { findStoryForBlueprint, mergeBlueprints, readBlueprints, writeBlueprints } from "@/lib/blueprintStorage";
+import { findStoryForBlueprint, readBlueprints, writeBlueprints } from "@/lib/blueprintStorage";
+import { edited, pending, acknowledge, reconcile, saveRows, chooseDraft, hasBlueprintContent } from "@/lib/draftSync";
 import { shiftCalendarMonth } from "@/lib/scheduling";
 import { preferredChannelSlot } from "@/lib/productionInsights";
 
@@ -59,8 +64,6 @@ function formatYMD(d: Date) {
   return `${y}-${m}-${day}`;
 }
 
-// Retain pending edits across channel switches until the cloud acknowledges them.
-const pendingEdits = new Set<string>();
 
 export function BlueprintWorkspace() {
   const { isAdmin, adminViewFilter, currentUser, hydrated } = useStudio();
@@ -100,9 +103,12 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
 
   const [blueprints, setBlueprints] = useState<BlueprintStory[]>([EMPTY_BLUEPRINT_TEMPLATE]);
   const [bpHydrated, setBpHydrated] = useState(false);
+  const confirmedIds = React.useRef(new Set<string>());
   const [blueprintsCloudHydrated, setBlueprintsCloudHydrated] = useState(false);
-  const [blueprintSaveStatus, setBlueprintSaveStatus] = useState<"local" | "saving" | "saved" | "error">("local");
+  const [blueprintSaveStatus, setBlueprintSaveStatus] = useState<"loading" | "local" | "saving" | "saved" | "error">("local");
   const [blueprintRetry, setBlueprintRetry] = useState(0);
+  const [loadRetry, setLoadRetry] = useState(0);
+  const [invalidTitleId, setInvalidTitleId] = useState<string | null>(null);
   const [selectedBpId, setSelectedBpId] = useState<string>(EMPTY_BLUEPRINT_TEMPLATE.id);
 
   const [editingSceneRef, setEditingSceneRef] = useState<{
@@ -239,6 +245,9 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
   } | null>(null);
 
   // AI Story Generator Modal + Voice Input
+  const [preview, setPreview] = useState<BlueprintStory|null>(null);
+  const aiController = React.useRef<AbortController | null>(null);
+  
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiFormat, setAiFormat] = useState<VideoFormat>("Long-form");
@@ -257,6 +266,8 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
     recognitionRef.current = null;
     setIsListening(false);
   };
+
+  const closeAI = () => { aiController.current?.abort(); setPreview(null); setAiModalOpen(false); setAiLoading(false); stopVoiceInput(); };
 
   const toggleVoiceInput = () => {
     setVoiceError(null);
@@ -350,7 +361,6 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
     }
 
     const deletedId = activeBp.id;
-    pendingEdits.delete(deletedId);
     // Never delete another owner’s similarly named story.
     const matchingStory = findStoryForBlueprint(state.stories, activeBp);
     if (matchingStory) {
@@ -369,7 +379,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
       const remaining = prev.filter((b) => b.id !== deletedId);
       const next = remaining.find(b => b.createdBy === channelOwner);
       if (!next) {
-        const fresh = createEmptyBlueprint(`BP-${String(remaining.length + 1).padStart(3, "0")}`, "Short", channelOwner);
+        const fresh = newDraft(`BP-${String(remaining.length + 1).padStart(3, "0")}`, channelOwner);
         setSelectedBpId(fresh.id);
         return [fresh, ...remaining];
       }
@@ -387,53 +397,23 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
     setTimeout(() => setCopiedField(null), 1800);
   };
 
-  const hasBlueprintContent = (b: BlueprintStory) =>
-    Boolean(
-      b.title.trim() ||
-        b.shortDescription.trim() ||
-        b.fullConcept.trim() ||
-        b.script.hook.trim() ||
-        b.script.fullNarration.trim() ||
-        b.publishing.videoTitle.trim() ||
-        b.publishing.description.trim() ||
-        b.publishing.tags?.trim() || b.alternativeTitles?.trim() ||
-        b.parts.some(part => part.scenes.some(scene => scene.visualDescription?.trim()))
-    );
-
   useEffect(() => {
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
       try {
         const parsed = readBlueprints();
-        const query = new URLSearchParams(window.location.search);
-        const queryCode = query.get("code");
-        const queryBlueprint = query.get("blueprint");
-        const defaultOwner = channelOwner;
-        if (parsed.length) {
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            const allowed = parsed.filter((b) => b.createdBy === channelOwner);
-            const candidates = allowed.filter((b) => queryBlueprint ? b.id === queryBlueprint : queryCode && b.code.toLowerCase() === queryCode.toLowerCase());
-            const matched = candidates.length === 1 ? candidates[0] : !queryBlueprint && !queryCode
-              ? allowed.find(b => !b.storyId && b.overallStatus !== "Ready" && b.overallStatus !== "Completed" && hasBlueprintContent(b))
-              : null;
-            if (matched) {
-              setBlueprints(parsed);
-              setSelectedBpId(matched.id);
-            } else {
-              const nonEmpty = parsed.filter(hasBlueprintContent);
-              const nextCode = `BP-${String(nonEmpty.length + 1).padStart(3, "0")}`;
-              const fresh = createEmptyBlueprint(nextCode, "Short", defaultOwner);
-              setBlueprints([fresh, ...nonEmpty]);
-              setSelectedBpId(fresh.id);
-            }
-            return;
-          }
+        const matched = chooseDraft(parsed, channelOwner, window.location.search);
+        if (matched) {
+          setBlueprints(parsed);
+          setSelectedBpId(matched.id);
+        } else {
+          const content = parsed.filter(hasBlueprintContent);
+          const code = `BP-${String(content.length + 1).padStart(3, "0")}`;
+          const fresh = newDraft(code, channelOwner);
+          setBlueprints([fresh, ...content]);
+          setSelectedBpId(fresh.id);
         }
-        const fresh = createEmptyBlueprint("BP-001", "Short", defaultOwner);
-        setBlueprints([fresh]);
-        setSelectedBpId(fresh.id);
-        writeBlueprints([fresh]);
       } catch {
         // ignore storage errors
       } finally {
@@ -454,26 +434,19 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
       .then((data: { configured?: boolean; blueprints?: BlueprintStory[] | null } | null) => {
         if (cancelled) return;
         if (!data?.configured || !Array.isArray(data.blueprints)) { setBlueprintSaveStatus("error"); return; }
+        confirmedIds.current = new Set(data.blueprints.map(b => b.id));
         const local = readBlueprints();
-        const unsaved = new Set(local.filter(b => pendingEdits.has(b.id)).map(b => b.id));
-        const available = mergeBlueprints(data.blueprints.filter(b => !unsaved.has(b.id)), local);
-        const query = new URLSearchParams(window.location.search);
-        const queryCode = query.get("code");
-        const queryBlueprint = query.get("blueprint");
+        const available = reconcile(data.blueprints, local, true);
         const defaultOwner = channelOwner;
-        const allowed = available.filter((b) => b.createdBy === channelOwner);
-        const candidates = allowed.filter((b) => queryBlueprint ? b.id === queryBlueprint : queryCode && b.code.toLowerCase() === queryCode.toLowerCase());
-        const matched = candidates.length === 1 ? candidates[0] : !queryBlueprint && !queryCode
-              ? allowed.find(b => !b.storyId && b.overallStatus !== "Ready" && b.overallStatus !== "Completed" && hasBlueprintContent(b))
-              : null;
+        const matched = chooseDraft(available, channelOwner, window.location.search);
         if (matched) {
-          setBlueprints(available);
-          setSelectedBpId(matched.id);
+          setBlueprints(prev => reconcile(available, prev, true));
+          setSelectedBpId(prev => local.some(b => b.id === prev && pending(b)) ? prev : matched.id);
         } else {
           const nonEmpty = available.filter(hasBlueprintContent);
           const nextCode = `BP-${String(nonEmpty.length + 1).padStart(3, "0")}`;
-          const fresh = createEmptyBlueprint(nextCode, "Short", defaultOwner);
-          setBlueprints([fresh, ...nonEmpty]);
+          const fresh = newDraft(nextCode, defaultOwner);
+          setBlueprints(prev => [fresh, ...reconcile(nonEmpty, prev.filter(hasBlueprintContent), true)]);
           setSelectedBpId(fresh.id);
         }
         setBlueprintsCloudHydrated(true);
@@ -482,7 +455,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
     return () => {
       cancelled = true;
     };
-  }, [bpHydrated, supabaseConnected, channelOwner]);
+  }, [bpHydrated, supabaseConnected, channelOwner, loadRetry]);
 
   useEffect(() => {
     if (!bpHydrated) return;
@@ -492,31 +465,29 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
       writeBlueprints(blueprints);
     } catch { localSaved = false; }
     if (!supabaseConnected || !blueprintsCloudHydrated) {
-      queueMicrotask(() => { if (!cancelled) setBlueprintSaveStatus(localSaved && !supabaseConnected ? "local" : "error"); });
+      queueMicrotask(() => {
+        if (!cancelled) setBlueprintSaveStatus(!localSaved ? "error" : supabaseConnected ? "loading" : "local");
+      });
       return () => { cancelled = true; };
     }
-    const syncable = blueprints.filter(b => hasBlueprintContent(b) &&
-      (b.createdBy === channelOwner || (isAdmin && pendingEdits.has(b.id))));
-    if (syncable.length === 0) return;
+    const syncable = blueprints.filter(b => pending(b) && (isAdmin || b.createdBy === currentUser));
+    if (syncable.length === 0) {
+      queueMicrotask(() => { if (!cancelled) setBlueprintSaveStatus(!localSaved ? "error" :
+        confirmedIds.current.has(selectedBpId) ? "saved" : "local"); });
+      return () => { cancelled = true; };
+    }
     queueMicrotask(() => { if (!cancelled) setBlueprintSaveStatus("saving"); });
     const timer = setTimeout(() => {
-      fetch("/api/studio/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          blueprints: isAdmin ? syncable : syncable.filter((blueprint) => (blueprint.createdBy || "Yuvraj") === currentUser),
-        }),
-      }).then(async (res) => {
-        const result = await res.json();
-        if (!res.ok || !result.ok || !result.configured) throw new Error("Blueprint sync failed");
+      saveRows("blueprints", syncable, () => cancelled).then(() => {
         if (!cancelled) {
-          syncable.forEach(b => pendingEdits.delete(b.id));
-          setBlueprintSaveStatus("saved");
+          syncable.forEach(b => confirmedIds.current.add(b.id));
+          setBlueprints(prev => acknowledge(prev, syncable));
+          setBlueprintSaveStatus(confirmedIds.current.has(selectedBpId) ? "saved" : "local");
         }
       }).catch(() => { if (!cancelled) setBlueprintSaveStatus("error"); });
     }, 600);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [blueprints, bpHydrated, supabaseConnected, blueprintsCloudHydrated, isAdmin, currentUser, blueprintRetry, channelOwner]);
+  }, [blueprints, bpHydrated, supabaseConnected, blueprintsCloudHydrated, isAdmin, currentUser, blueprintRetry, channelOwner, selectedBpId]);
 
   const visibleBlueprints = useMemo(() => {
     const list = blueprints.filter(b => b.createdBy === channelOwner);
@@ -528,14 +499,14 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
 
   const patchBp = (partial: Partial<BlueprintStory>) => {
     if (!canEdit || !activeBp) return;
-    pendingEdits.add(activeBp.id);
+    const revision = crypto.randomUUID();
     const today = new Date().toISOString().slice(0, 10);
     setBlueprints((prev) => {
       const exists = prev.some((b) => b.id === activeBp.id);
       const base = exists ? prev : [{ ...activeBp, createdBy: channelOwner }, ...prev];
       return base.map((b) =>
         b.id === activeBp.id
-          ? { ...b, ...partial, createdBy: b.createdBy || channelOwner, updatedAt: today }
+          ? edited({ ...b, ...partial, createdBy: b.createdBy || channelOwner, updatedAt: today }, revision)
           : b
       );
     });
@@ -576,10 +547,10 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
 
   const openMarkCompleteCalendar = () => {
     if (!activeBp.title.trim()) {
-      setScheduledToast("Please enter a Story Title before scheduling.");
+      setScheduledToast(null);
+      setInvalidTitleId(activeBp.id);
       setSection("Concept");
       requestAnimationFrame(() => document.getElementById("story-title")?.focus());
-      setTimeout(() => setScheduledToast(null), 4000);
       return;
     }
     setScheduledResult(null);
@@ -660,18 +631,24 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
   const handleGenerateWithAI = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!aiPrompt.trim() || !canEdit) return;
+    aiController.current?.abort();
+    const controller = new AbortController();
+    aiController.current = controller;
     setAiLoading(true);
     setAiError(null);
     try {
       const res = await fetch("/api/ai-story", {
-        method: "POST",
+        signal:controller.signal, method:"POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: aiPrompt, format: aiFormat }),
       });
       const data = await res.json();
+      if (controller.signal.aborted) return;
       if (data?.ok && data.story) {
         const gen = data.story;
-        const partId = activeBp.parts[0]?.id ?? `part-${activeBp.id}-generated`;
+        const generated = newDraft("BP-" + String(blueprints.length+1).padStart(3,"0"), channelOwner, aiFormat);
+        generated.productionType = activeBp.productionType;
+        const partId = generated.parts[0].id;
         const newScenes: BlueprintScene[] = (gen.scenes || []).map(
           (
             sc: {
@@ -699,39 +676,25 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
           })
         );
 
-        patchBp({
+        setPreview({ ...generated,
           title: gen.title,
           format: gen.format,
           category: gen.category,
           shortDescription: gen.concept,
           fullConcept: gen.concept,
           script: {
-            ...activeBp.script,
+            ...generated.script,
             hook: gen.hook,
             fullNarration: gen.fullNarration,
           },
           parts: [
             {
-              ...(activeBp.parts[0] ?? {
-                id: partId,
-                partNumber: 1,
-                title: "Part 1 — Generated Story",
-                description: gen.concept,
-                narrativePurpose: "AI Generated",
-                startTimestamp: "00:00",
-                endTimestamp: "05:00",
-                targetDuration: "5m",
-                narration: gen.fullNarration,
-                visualSummary: "",
-                status: "In Progress",
-                assignedPerson: channelOwner,
-                productionNotes: "",
-              }),
+              ...generated.parts[0],
               scenes: newScenes,
             },
           ],
           publishing: {
-            ...activeBp.publishing,
+            ...generated.publishing,
             videoTitle: gen.youtubeTitle,
             alternativeTitles: gen.alternativeTitles,
             description: gen.youtubeDescription,
@@ -740,15 +703,14 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
             thumbnailPrompt: gen.thumbnailPrompt,
           },
         });
-        setAiModalOpen(false);
-        setAiPrompt("");
+        return;
       } else {
         setAiError(data?.error || "Could not generate the story. Please try again.");
       }
     } catch {
-      setAiError("Network error. Your existing story is unchanged. Please retry.");
+      if (!controller.signal.aborted) setAiError("Could not generate the preview. Your story is unchanged.");
     } finally {
-      setAiLoading(false);
+      if (!controller.signal.aborted) setAiLoading(false);
     }
   };
 
@@ -770,9 +732,23 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
     { name: "YouTube", done: Boolean(activeBp.publishing.videoTitle.trim() && activeBp.publishing.description.trim()) },
   ];
   const panel = (name: string) => ({
+    tabIndex: -1,
+    "aria-label": name + " editor",
     id: "editor-" + name,
     className: "scroll-mt-24 min-w-0 lg:col-span-6 " + (section === name ? "block" : "hidden lg:block"),
   });
+  const wordCount = activeBp.script.fullNarration.trim().match(/\S+/g)?.length ?? 0;
+  const seconds = Math.round(wordCount * 60 / 130);
+  const titleInvalid = invalidTitleId === activeBp.id && !activeBp.title.trim();
+  const stepIndex = steps.findIndex(step => step.name === section);
+  const moveToSection = (name: string) => {
+    setSection(name);
+    requestAnimationFrame(() => {
+      const target = document.getElementById("editor-" + name);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "start" });
+    });
+  };
   return (
     <div className="space-y-6">
       {/* Top Header */}
@@ -784,6 +760,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
             {canEdit && (
               <button
                 onClick={() => {
+                  setAiError(null); setPreview(null);
                   setAiFormat(activeBp.format);
                   setAiModalOpen(true);
                 }}
@@ -798,7 +775,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                 onClick={() => {
                   const code = `BP-${String(blueprints.length + 1).padStart(3, "0")}`;
                   const defaultOwner = channelOwner;
-                  const created = createEmptyBlueprint(code, "Short", defaultOwner);
+                  const created = newDraft(code, defaultOwner);
                   setBlueprints((prev) => [created, ...prev]);
                   setSelectedBpId(created.id);
                   setSection("Concept");
@@ -815,22 +792,27 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                   setParsedPreview(null);
                   setImportOpen(true);
                 }}
-                className={secondaryBtnClass + " justify-center min-h-[44px] px-4 text-xs sm:text-sm whitespace-nowrap"}
+                className="min-h-11 px-2 text-xs font-medium underline underline-offset-4"
               >
                 <Upload className="h-4 w-4 shrink-0" />
-                Import MD
+                Import Markdown
               </button>
             )}
           </div>
         }
       />
 
-      <div role="status" aria-live="polite" className="flex items-center gap-3 text-xs text-[var(--text-muted)]">
-        {blueprintSaveStatus === "saving" ? "Saving story…" : blueprintSaveStatus === "saved" ? "Story saved to cloud" : blueprintSaveStatus === "error" ? "Story save failed. Keep this page open and retry." : "Story stored on this device"}
-        {blueprintSaveStatus === "error" && <button type="button" className={secondaryBtnClass} onClick={() => setBlueprintRetry((n) => n + 1)}>Retry save</button>}
+      <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-muted)]">
+        {blueprintSaveStatus === "loading" ? "Loading cloud drafts…" : blueprintSaveStatus === "saving" ? "Saving story…" : blueprintSaveStatus === "saved" ? "Story saved to cloud" : blueprintSaveStatus === "error" ? supabaseConnected && !blueprintsCloudHydrated ? "Could not load cloud drafts. Keep this page open." : "Story save failed. Keep this page open and retry." : "Story stored on this device"}
+        {blueprintSaveStatus === "error" && <button type="button" className={secondaryBtnClass} onClick={() => {
+          if (supabaseConnected && !blueprintsCloudHydrated) {
+            setBlueprintSaveStatus("loading");
+            setLoadRetry(n => n + 1);
+          } else setBlueprintRetry(n => n + 1);
+        }}>{supabaseConnected && !blueprintsCloudHydrated ? "Retry loading" : "Retry save"}</button>}
       </div>
       {scheduledToast && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[20px] border border-[#16A34A]/40 bg-[#16A34A]/10 px-4 py-3 text-xs font-semibold text-[#16A34A] dark:text-emerald-300">
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-[20px] border border-[#16A34A]/40 bg-[#16A34A]/10 px-4 py-3 text-xs font-semibold text-[#16A34A] dark:text-emerald-300">
           <span className="flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4" />
             {scheduledToast}
@@ -841,7 +823,14 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
         </div>
       )}
 
-      <nav aria-label="Story sections" className="space-y-3">
+      {canEdit && <StoryTools key={activeBp.id} draft={activeBp} owner={channelOwner} rows={visibleBlueprints}
+          author={currentUser} cloud={!!supabaseConnected} patch={patchBp}
+          code={"BP-"+String(blueprints.length+1).padStart(3,"0")} open={story=>{
+            const next = edited(story);
+            setBlueprints(prev=>[next,...prev]);
+            setSelectedBpId(next.id); setSection("Concept");
+          }}/>}
+        <nav aria-label="Story sections" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-sm font-semibold">{steps.filter(step => step.done).length} of 4 sections filled</span>
           {visibleBlueprints.length > 1 && (
@@ -969,16 +958,28 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
           <div>
             <label htmlFor="story-title" className={labelClass}>Story Title</label>
             <input id="story-title"
-              className={inputClass + " min-h-[44px] font-heading font-semibold"}
+              aria-required="true" aria-invalid={titleInvalid}
+              aria-describedby={titleInvalid ? "story-title-error" : undefined}
+              className={inputClass + " scroll-mt-24 font-heading font-semibold" + (titleInvalid ? " ring-2 ring-red-500" : "")}
               disabled={!canEdit}
               placeholder="Enter story title..."
               value={activeBp.title}
-              onChange={(e) => patchBp({ title: e.target.value })}
+              onChange={(e) => {
+                if (e.target.value.trim()) setInvalidTitleId(null);
+                patchBp({ title: e.target.value });
+              }}
             />
+            {titleInvalid && <p id="story-title-error" role="alert" className="mt-2 text-sm font-medium text-red-700 dark:text-red-300">Enter a story title before scheduling.</p>}
           </div>
 
 
           <div>
+            <label className={labelClass}>Production type
+              <select className={inputClass} disabled={!canEdit} value={activeBp.productionType || "Hybrid"}
+                onChange={e=>patchBp({productionType:e.target.value as BlueprintStory["productionType"]})}>
+                {["Hybrid","AI Video","3D Animation","Motion Graphics"].map(type=><option key={type}>{type}</option>)}
+              </select>
+            </label>
             <label htmlFor="story-summary" className={labelClass}>Story Concept / Summary</label>
             <textarea id="story-summary"
               rows={3}
@@ -1003,25 +1004,15 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
             <div className="flex items-center gap-2">
               <Mic className="h-4 w-4 text-[#2769E8]" />
               <h2 className="font-heading text-base font-bold text-[var(--text-primary)]">
-                Pura Narration (Full Script)
+                Narration
               </h2>
             </div>
-            <div className="flex items-center gap-3 text-[11px]">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
               <span className="font-mono text-[var(--text-muted)]">
-                {activeBp.script.fullNarration.trim()
-                  ? activeBp.script.fullNarration.trim().split(/\s+/).length
-                  : 0}{" "}
-                words · ~
-                {Math.max(
-                  1,
-                  Math.round(
-                    (activeBp.script.fullNarration.trim().split(/\s+/).length || 0) / 130
-                  )
-                )}{" "}
-                min
+                {wordCount} {wordCount === 1 ? "word" : "words"} · {wordCount ? "~" : ""}{Math.floor(seconds / 60)}m {seconds % 60}s
               </span>
-              <span className="text-[#16A34A] dark:text-emerald-400 font-medium">
-                ● Autosaved
+              <span className={blueprintSaveStatus === "error" ? "text-red-700 dark:text-red-300" : "text-[var(--text-muted)]"}>
+                {{local: "On device", loading: "Loading…", saving: "Saving…", saved: "Cloud saved", error: "Check sync"}[blueprintSaveStatus]}
               </span>
             </div>
           </div>
@@ -1044,7 +1035,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
             <textarea id="story-script"
               rows={14}
               disabled={!canEdit}
-              className={inputClass + " min-h-[340px] leading-relaxed"}
+              className={inputClass + " min-h-48 h-[38dvh] lg:h-auto lg:min-h-[340px] leading-relaxed"}
               placeholder="Write the complete spoken narration here..."
               value={activeBp.script.fullNarration}
               onChange={(e) =>
@@ -1061,7 +1052,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
             <div className="flex items-center gap-2">
               <Eye className="h-4 w-4 text-[#3924A5] dark:text-[#BEB2FF]" />
               <h2 className="font-heading text-base font-bold text-[var(--text-primary)]">
-                Visual Kya-Kya Aayega (Scenes & 3D)
+                Scenes & 3D visuals
               </h2>
             </div>
             {canEdit && activeBp.parts[0] && (
@@ -1109,8 +1100,8 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                     </div>
 
                     <div>
-                      <label className={labelClass}>Visual Kya Aayega</label>
-                      <textarea
+                      <label htmlFor={`visual-${part.id}-${sc.id}`} className={labelClass}>Scene description</label>
+                      <textarea id={`visual-${part.id}-${sc.id}`}
                         rows={2}
                         disabled={!canEdit}
                         className={inputClass + " min-h-[58px] text-xs"}
@@ -1134,7 +1125,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                         className="inline-flex items-center gap-1 font-semibold text-[#2769E8] dark:text-[#93C5FD] hover:underline"
                       >
                         <SlidersHorizontal className="h-3 w-3" />
-                        8-Tab Scene Editor (AI / Blender / Sound)
+                        Scene Editor (AI / Blender / Sound)
                       </button>
                     </div>
                   </div>
@@ -1155,14 +1146,14 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
               YouTube Details (Title, Description, Tags & Thumbnail)
             </h2>
           </div>
-          <Badge variant="blue">{activeBp.publishing.publishingStatus}</Badge>
+          <Badge variant="blue">{activeBp.storyId && isStoryCompleted(activeBp.storyId) ? "Marked published" : activeBp.storyId ? "Scheduled" : "Draft"}</Badge>
         </div>
 
         <div className="grid gap-5 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-8">
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className={labelClass + " mb-0"}>YouTube Video Title</label>
+              <div className="flex flex-wrap gap-1 items-center justify-between mb-1">
+                <label htmlFor="video-title" className={labelClass + " mb-0"}>YouTube Video Title</label>
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-[11px] text-[var(--text-muted)]">
                     {activeBp.publishing.videoTitle.length} / 100
@@ -1170,14 +1161,14 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                   <button
                     type="button"
                     onClick={() => handleCopyText("yt-title", activeBp.publishing.videoTitle)}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] dark:text-[#93C5FD] hover:underline"
+                    className="inline-flex min-h-11 min-w-11 items-center gap-1 text-[11px] font-semibold text-[#2563EB] dark:text-[#93C5FD] hover:underline"
                   >
                     <Copy className="h-3 w-3" />
                     {copiedField === "yt-title" ? "Copied!" : "Copy"}
                   </button>
                 </div>
               </div>
-              <input
+              <input id="video-title"
                 className={inputClass}
                 disabled={!canEdit}
                 placeholder="Enter clickable YouTube title..."
@@ -1191,8 +1182,8 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
             </div>
 
             <div>
-              <label className={labelClass}>Alternative Titles</label>
-              <input
+              <label htmlFor="alternate-titles" className={labelClass}>Alternative Titles</label>
+              <input id="alternate-titles"
                 className={inputClass}
                 disabled={!canEdit}
                 placeholder="Backup title options for A/B testing..."
@@ -1206,18 +1197,18 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className={labelClass + " mb-0"}>YouTube Description</label>
+              <div className="flex flex-wrap gap-1 items-center justify-between mb-1">
+                <label htmlFor="video-description" className={labelClass + " mb-0"}>YouTube Description</label>
                 <button
                   type="button"
                   onClick={() => handleCopyText("yt-desc", activeBp.publishing.description)}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] dark:text-[#93C5FD] hover:underline"
+                  className="inline-flex min-h-11 min-w-11 items-center gap-1 text-[11px] font-semibold text-[#2563EB] dark:text-[#93C5FD] hover:underline"
                 >
                   <Copy className="h-3 w-3" />
                   {copiedField === "yt-desc" ? "Copied!" : "Copy"}
                 </button>
               </div>
-              <textarea
+              <textarea id="video-description"
                 rows={5}
                 disabled={!canEdit}
                 className={inputClass + " min-h-[120px]"}
@@ -1233,18 +1224,18 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className={labelClass + " mb-0"}>YouTube Tags (Comma-separated)</label>
+                <div className="flex flex-wrap gap-1 items-center justify-between mb-1">
+                  <label htmlFor="video-tags" className={labelClass + " mb-0"}>YouTube Tags (Comma-separated)</label>
                   <button
                     type="button"
                     onClick={() => handleCopyText("yt-tags", activeBp.publishing.tags)}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] dark:text-[#93C5FD] hover:underline"
+                    className="inline-flex min-h-11 min-w-11 items-center gap-1 text-[11px] font-semibold text-[#2563EB] dark:text-[#93C5FD] hover:underline"
                   >
                     <Copy className="h-3 w-3" />
                     {copiedField === "yt-tags" ? "Copied!" : "Copy"}
                   </button>
                 </div>
-                <input
+                <input id="video-tags"
                   className={inputClass}
                   disabled={!canEdit}
                   placeholder="what if, 3d animation, blender, hinglish"
@@ -1257,8 +1248,8 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                 />
               </div>
               <div>
-                <label className={labelClass}>Hashtags</label>
-                <input
+                <label htmlFor="video-hashtags" className={labelClass}>Hashtags</label>
+                <input id="video-hashtags"
                   className={inputClass}
                   disabled={!canEdit}
                   placeholder="#beyondpixels #3danimation #hinglish"
@@ -1271,8 +1262,8 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                 />
               </div>
               <div>
-                <label className={labelClass}>Playlist</label>
-                <input
+                <label htmlFor="video-playlist" className={labelClass}>Playlist</label>
+                <input id="video-playlist"
                   className={inputClass}
                   disabled={!canEdit}
                   value={activeBp.publishing.playlist}
@@ -1284,27 +1275,10 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                 />
               </div>
               <div>
-                <label className={labelClass}>Publishing Status & URL</label>
-                <div className="flex gap-2">
-                  <select
-                    className={inputClass + " w-32"}
-                    disabled={!canEdit}
-                    value={activeBp.publishing.publishingStatus}
-                    onChange={(e) =>
-                      patchBp({
-                        publishing: {
-                          ...activeBp.publishing,
-                          publishingStatus: e.target.value as BlueprintStory["publishing"]["publishingStatus"],
-                        },
-                      })
-                    }
-                  >
-                    <option value="Draft">Draft</option>
-                    <option value="Ready">Ready</option>
-                    <option value="Scheduled">Scheduled</option>
-                    <option value="Published">Published</option>
-                  </select>
-                  <input
+                <label htmlFor="publishing-status" className={labelClass}>Publishing Status & URL</label>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input id="publishing-status" className={inputClass} readOnly value={activeBp.storyId && isStoryCompleted(activeBp.storyId) ? "Marked published" : activeBp.storyId ? "Scheduled" : "Draft"}/>
+                  <input aria-label="YouTube video URL"
                     className={inputClass}
                     disabled={!canEdit}
                     placeholder="https://youtu.be/..."
@@ -1324,7 +1298,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
           <div className="space-y-3 lg:col-span-4">
             <label className={labelClass}>Thumbnail Preview</label>
             {activeBp.publishing.thumbnailDataUrl ? (
-              <img
+              <StudioImage
                 src={activeBp.publishing.thumbnailDataUrl}
                 alt="YouTube Thumbnail"
                 className="aspect-video w-full rounded-xl object-cover border border-[var(--border-card)]"
@@ -1336,31 +1310,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
               </div>
             )}
             {canEdit && (
-              <label className={secondaryBtnClass + " w-full cursor-pointer text-xs"}>
-                <ImageIcon className="h-4 w-4" />
-                Upload Thumbnail
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      patchBp({
-                        publishing: {
-                          ...activeBp.publishing,
-                          thumbnailName: f.name,
-                          thumbnailDataUrl:
-                            typeof reader.result === "string" ? reader.result : undefined,
-                        },
-                      });
-                    };
-                    reader.readAsDataURL(f);
-                  }}
-                />
-              </label>
+              <MediaUpload key={activeBp.id} owner={channelOwner} kind="image" onSave={(thumbnailDataUrl,thumbnailName)=>patchBp({publishing:{...activeBp.publishing,thumbnailDataUrl,thumbnailName}})}/>
             )}
             <div>
               <label className={labelClass}>Thumbnail AI Prompt</label>
@@ -1381,13 +1331,20 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
       </Card>
       </section>
 
-      {/* Bottom Action: Delete Story + Mark Story Complete */}
+      <nav aria-label="Previous and next section" className="flex flex-wrap justify-between gap-2 lg:hidden">
+        {stepIndex > 0 && <button type="button" className={secondaryBtnClass} onClick={() => moveToSection(steps[stepIndex - 1].name)}>
+          <ChevronLeft className="size-4" aria-hidden="true" /> {steps[stepIndex - 1].name}
+        </button>}
+        {stepIndex < steps.length - 1 && <button type="button" className={secondaryBtnClass + " ml-auto"} onClick={() => moveToSection(steps[stepIndex + 1].name)}>
+          Next: {steps[stepIndex + 1].name} <ChevronRight className="size-4" aria-hidden="true" />
+        </button>}
+      </nav>
       {canEdit && (
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+        <div className="flex flex-col-reverse sm:flex-row sm:flex-wrap items-center justify-between gap-3 border-t border-[var(--border-card)] pt-4">
           <button
             type="button"
             onClick={handleDeleteActiveStory}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[#DC2626]/35 bg-[#DC2626]/8 px-4 py-2 text-xs font-semibold text-[#DC2626] transition hover:bg-[#DC2626]/15"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-full justify-center dark:text-red-300 px-4 py-2 text-xs font-semibold text-[#DC2626] transition hover:bg-[#DC2626]/15"
           >
             <Trash2 className="h-4 w-4" />
             Delete Story
@@ -1411,8 +1368,10 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
         </div>
       )}
 
-      {/* 8-Tab Scene Editor Modal */}
+      {/* Scene Editor Modal */}
       <SceneEditorModal
+        key={editingScene?.id || "closed"}
+        productionType={activeBp.productionType || "Hybrid"} owner={channelOwner}
         scene={editingScene}
         partTitle={editingPart?.title ?? ""}
         open={Boolean(editingScene)}
@@ -1539,8 +1498,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                 <button
                   onClick={() => {
                     const tagged = { ...parsedPreview, createdBy: channelOwner };
-                    pendingEdits.add(tagged.id);
-                    setBlueprints((prev) => [tagged, ...prev]);
+                    setBlueprints((prev) => [edited(tagged), ...prev]);
                     setSelectedBpId(tagged.id);
                     setImportOpen(false);
                     setRawMd("");
@@ -1559,15 +1517,34 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
       {/* AI Story Generator Modal */}
       <Modal
         open={aiModalOpen}
-        onClose={() => setAiModalOpen(false)}
-        title="AI Story Writer — Auto-Fill Complete Story"
+        onClose={closeAI}
+        title="AI Story Writer"
         maxWidth="max-w-xl"
       >
-        <form onSubmit={handleGenerateWithAI} className="space-y-4">
+        {preview ? <div className="space-y-4">
+          <h3 className="font-bold">{preview.title}</h3>
+          <p>{preview.fullConcept}</p>
+          <p className="whitespace-pre-wrap">{preview.script.fullNarration}</p>
+          {preview.parts[0].scenes.map((scene,i)=><p key={scene.id}>{i+1}. {scene.visualDescription}</p>)}
+          <p className="text-sm">{preview.publishing.videoTitle} · {preview.publishing.tags}</p>
+          <div className="flex flex-wrap gap-2">
+            <button className={primaryBtnClass} onClick={()=>{
+              setBlueprints(prev=>[edited(preview), ...prev.filter(b=>b.id!==activeBp.id || hasBlueprintContent(b))]);
+              setSelectedBpId(preview.id); setSection("Concept"); setAiPrompt(""); closeAI();
+            }}>Save as new draft</button>
+            {!activeBp.storyId && hasBlueprintContent(activeBp) && <button className={secondaryBtnClass} onClick={()=>{
+              if (!window.confirm("Replace this draft? A separate backup will stay in the story list.")) return;
+              const backup = edited({...activeBp, id:crypto.randomUUID(),code:preview.code,title:"Backup · "+(activeBp.title || activeBp.code)});
+              setBlueprints(prev=>[backup,...prev]);
+              patchBp({...preview,id:activeBp.id,code:activeBp.code,createdAt:activeBp.createdAt});
+              setSection("Concept"); setAiPrompt(""); closeAI();
+            }}>Replace draft &amp; keep backup</button>}
+            <button className={secondaryBtnClass} onClick={()=>setPreview(null)}>Edit prompt</button>
+          </div>
+        </div> : <form onSubmit={handleGenerateWithAI} className="space-y-4">
           {aiError && <p role="alert" className="text-sm text-[var(--text-primary)]">{aiError}</p>}
           <p className="text-xs text-[var(--text-muted)]">
-            Apna topic ya idea likho — AI automatically upar Story Concept, left mein Pura Narration,
-            right mein Visual Scenes, aur niche YouTube Title, Description & Tags fill kar dega.
+            Apna topic ya idea likho. AI Concept, Script, Scenes aur YouTube details ka draft banayega.
           </p>
 
           <div>
@@ -1642,8 +1619,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
             <button
               type="button"
               onClick={() => {
-                stopVoiceInput();
-                setAiModalOpen(false);
+                closeAI();
               }}
               className={secondaryBtnClass}
             >
@@ -1651,10 +1627,10 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
             </button>
             <button type="submit" disabled={aiLoading} className={primaryBtnClass}>
               <Sparkles className="h-4 w-4" />
-              {aiLoading ? "Generating..." : "Generate & Auto-Fill"}
+              {aiLoading ? "Generating..." : "Generate preview"}
             </button>
           </div>
-        </form>
+        </form>}
       </Modal>
 
       {/* Calendar Preview Modal (Mark Story Complete -> Green Open Slots) */}
@@ -1714,11 +1690,7 @@ function ChannelEditor({ channelOwner }: { channelOwner: string }) {
                 type="button"
                 onClick={() => {
                   const code = `BP-${String(blueprints.length + 1).padStart(3, "0")}`;
-                  const created = createEmptyBlueprint(
-                    code,
-                    activeBp.format,
-                    channelOwner
-                  );
+                  const created = newDraft(code, channelOwner);
                   setBlueprints((prev) => [created, ...prev]);
                   setSelectedBpId(created.id);
                   setSection("Concept");

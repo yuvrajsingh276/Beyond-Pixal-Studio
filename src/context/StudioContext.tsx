@@ -5,7 +5,8 @@ import { ContentPillar, Story, StudioState, UserRole, VideoFormat } from "@/type
 import { INITIAL_STUDIO_STATE } from "@/data/sampleData";
 import { useAuth } from "@/components/AuthGate";
 import type { BlueprintStory } from "@/types/blueprint";
-import { mergeBlueprints, readBlueprints, writeBlueprints } from "@/lib/blueprintStorage";
+import { readBlueprints, writeBlueprints } from "@/lib/blueprintStorage";
+import { edited, pending, reconcile, acknowledge, saveRows } from "@/lib/draftSync";
 import { applyScheduledStory } from "@/lib/scheduling";
 import { applyStoryProgress } from "@/lib/storyProgress";
 import { localDateKey, suggestChannelSlot } from "@/lib/productionInsights";
@@ -91,7 +92,14 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
   const [supabaseConnected, setSupabaseConnected] = useState(false);
   const [storySyncStatus, setStorySyncStatus] = useState<StudioContextValue["storySyncStatus"]>("checking");
   const [syncRetry, setSyncRetry] = useState(0);
-  const retryStorySync = useCallback(() => setSyncRetry((n) => n + 1), []);
+  const [readRetry, setReadRetry] = useState(0);
+  const retryStorySync = useCallback(() => {
+    if (supabaseConnected) setSyncRetry(n => n + 1);
+    else {
+      setStorySyncStatus("checking");
+      setReadRetry(n => n + 1);
+    }
+  }, [supabaseConnected]);
 
   useEffect(() => {
     let cancelled = false;
@@ -157,12 +165,12 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
         };
         if (!cancelled && syncData?.configured && Array.isArray(syncData.stories)) {
           if (Array.isArray(syncData.blueprints)) {
-            try { writeBlueprints(mergeBlueprints(syncData.blueprints, readBlueprints())); }
+            try { writeBlueprints(reconcile(syncData.blueprints, readBlueprints(), true)); }
             catch { setStorySyncStatus("error"); }
           }
           setState((prev) => ({
             ...prev,
-            stories: syncData.stories as Story[],
+            stories: reconcile(syncData.stories as Story[], prev.stories.filter(s => isAdmin || s.createdBy === currentUser)),
           }));
           // Enable cloud writes only after the first cloud read completes. This prevents
           // stale localStorage from overwriting the server copy during initial hydration.
@@ -178,29 +186,22 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [hydrated, user]);
+  }, [hydrated, user, isAdmin, currentUser, readRetry]);
 
   // Sync stories to Supabase when connected
   useEffect(() => {
     if (!hydrated || !supabaseConnected || !user) return;
     let cancelled = false;
+    const changes = state.stories.filter(s => pending(s) && (isAdmin || s.createdBy === currentUser));
+    if (!changes.length) {
+      queueMicrotask(() => { if (!cancelled) setStorySyncStatus("saved"); });
+      return () => { cancelled = true; };
+    }
     queueMicrotask(() => { if (!cancelled) setStorySyncStatus("saving"); });
     const timer = setTimeout(() => {
-      fetch("/api/studio/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          stories: isAdmin
-            ? state.stories
-            : state.stories.filter((story) => (story.createdBy || "Yuvraj") === currentUser),
-        }),
+      saveRows("stories", changes, () => cancelled).then(() => {
+        if (!cancelled) setState(prev => ({ ...prev, stories: acknowledge(prev.stories, changes) }));
       })
-        .then(async (res) => {
-          if (!res.ok) throw new Error("Story sync failed");
-          const result = await res.json();
-          if (!result.ok || !result.configured) throw new Error("Cloud sync unavailable");
-          if (!cancelled) setStorySyncStatus("saved");
-        })
         .catch((err) => {
           console.error("Studio stories sync error:", err);
           if (!cancelled) setStorySyncStatus("error");
@@ -214,8 +215,13 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       updater: (prev: StudioState) => StudioState,
       log?: { action: string; module: string; target: string }
     ) => {
+      const revision = crypto.randomUUID();
       setState((prev) => {
-        const next = updater(prev);
+        const result = updater(prev);
+        const before = new Map(prev.stories.map(s => [s.id, s]));
+        const next = result.stories === prev.stories ? result : {
+          ...result, stories: result.stories.map(s => before.get(s.id) === s ? s : edited(s, revision)),
+        };
         if (!log || next === prev) return next;
         const entry = {
           id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -252,7 +258,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
   }, [currentUser]);
 
   const resetToSample = useCallback(() => {
-    setState(INITIAL_STUDIO_STATE);
+    setState({ ...INITIAL_STUDIO_STATE, stories: INITIAL_STUDIO_STATE.stories.map(s => edited(s)) });
   }, []);
 
   const clearAllData = useCallback(() => {
@@ -272,6 +278,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       setState({
         ...EMPTY_STATE,
         ...parsed,
+        stories: parsed.stories.map(s => edited(s)),
         strategy: { ...INITIAL_STUDIO_STATE.strategy, ...(parsed.strategy ?? {}) },
         settings: { ...INITIAL_STUDIO_STATE.settings, ...(parsed.settings ?? {}) },
       });

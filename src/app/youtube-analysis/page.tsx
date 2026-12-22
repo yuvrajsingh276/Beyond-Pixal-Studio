@@ -1,11 +1,11 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { StudioImage } from "@/components/StudioImage";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Video,
-  Link2,
-  Unlink,
   RefreshCw,
   TrendingUp,
   Eye,
@@ -17,9 +17,6 @@ import {
   CheckCircle2,
   ArrowRight,
   Search,
-  Pencil,
-  Check,
-  X,
 } from "lucide-react";
 import { useStudio } from "@/context/StudioContext";
 import { FORMAT_COLOR_THEMES, getFormatTheme } from "@/lib/formatColors";
@@ -90,15 +87,29 @@ function getScoreBadgeClasses(score: number) {
 }
 
 export default function YouTubeAnalysisPage() {
-  const { state, hydrated, isAdmin, currentUser, isStoryCompleted } = useStudio();
+  const { hydrated, isAdmin, currentUser, adminViewFilter, setAdminViewFilter } = useStudio();
+  const owner = isAdmin ? adminViewFilter : currentUser;
+  useEffect(() => {
+    if (!hydrated || !isAdmin) return;
+    const url = new URL(window.location.href);
+    const connected = url.searchParams.get("owner");
+    if (url.searchParams.get("yt_connected") === "1" && (connected === "Shuvashish" || connected === "Advit")) {
+      setAdminViewFilter(connected);
+      url.searchParams.delete("owner");
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }, [hydrated, isAdmin, setAdminViewFilter]);
+  if (!hydrated) return null;
+  if (owner !== "Advit" && owner !== "Shuvashish") {
+    return <div className="p-5"><h1 className="text-xl font-bold">YouTube Analysis</h1>
+      <p>Choose a channel from the workspace menu to see its videos.</p></div>;
+  }
+  return <ChannelAnalysis key={owner} activeChannelOwner={owner} />;
+}
 
-  // Admin can switch between Shuvashish and Advit channels; each user only sees their own
-  const [selectedChannel, setSelectedChannel] = useState<"Shuvashish" | "Advit">("Shuvashish");
-  const activeChannelOwner: "Shuvashish" | "Advit" = isAdmin
-    ? selectedChannel
-    : currentUser === "Advit"
-    ? "Advit"
-    : "Shuvashish";
+function ChannelAnalysis({ activeChannelOwner }: { activeChannelOwner: "Shuvashish" | "Advit" }) {
+  const { state, hydrated, isAdmin, isStoryCompleted } = useStudio();
+  const videoRequest = useRef<AbortController | null>(null);
 
   const [ytConfigured, setYtConfigured] = useState(false);
   const [channelStatuses, setChannelStatuses] = useState<
@@ -121,8 +132,6 @@ export default function YouTubeAnalysisPage() {
     Shuvashish: "YouTube Channel 1",
     Advit: "YouTube Channel 2",
   });
-  const [editingLabelOwner, setEditingLabelOwner] = useState<"Shuvashish" | "Advit" | null>(null);
-  const [editingLabelDraft, setEditingLabelDraft] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -146,35 +155,43 @@ export default function YouTubeAnalysisPage() {
     };
   }, []);
 
-  const saveChannelLabel = (owner: "Shuvashish" | "Advit") => {
-    const clean = editingLabelDraft.trim();
-    if (!clean) {
-      setEditingLabelOwner(null);
-      return;
-    }
-    setChannelLabels((prev) => {
-      const next = { ...prev, [owner]: clean };
-      try {
-        window.localStorage.setItem(CHANNEL_LABELS_KEY, JSON.stringify(next));
-      } catch {
-        // ignore quota errors
-      }
-      return next;
-    });
-    setEditingLabelOwner(null);
-  };
-
   const activeChannelName = channelLabels[activeChannelOwner];
 
   const carouselRef = useRef<HTMLDivElement | null>(null);
 
-  const loadYouTubeStatus = async (ownerToLoad: "Shuvashish" | "Advit") => {
+  const fetchChannelVideos = useCallback(async (specific?: string) => {
+    videoRequest.current?.abort();
+    const controller = new AbortController();
+    videoRequest.current = controller;
+    const { signal } = controller;
+    setLoadingVideos(true);
+    try {
+      const params = new URLSearchParams({ owner: activeChannelOwner });
+      if (specific) params.set("video", specific);
+      const res = await fetch("/api/youtube/videos?" + params, { cache: "no-store", signal });
+      const data = await res.json();
+      if (signal.aborted) return;
+      if (!res.ok || !data.ok || !Array.isArray(data.videos)) {
+        setFeedback({ ok: false, msg: data.error || "Could not load videos." });
+        return;
+      }
+      setYtVideos(data.videos);
+    } catch {
+      if (!signal.aborted) setFeedback({ ok: false, msg: "Failed to load YouTube videos." });
+    } finally {
+      if (!signal.aborted) setLoadingVideos(false);
+    }
+  }, [activeChannelOwner]);
+
+  const loadYouTubeStatus = useCallback(async (ownerToLoad: "Shuvashish" | "Advit", signal: AbortSignal) => {
     try {
       const statusUrl = isAdmin
         ? "/api/youtube/status?owner=ALL"
         : `/api/youtube/status?owner=${encodeURIComponent(ownerToLoad)}`;
-      const res = await fetch(statusUrl, { cache: "no-store" });
+      const res = await fetch(statusUrl, { cache: "no-store", signal });
       const data = await res.json();
+      if (signal.aborted) return;
+      if (!res.ok) throw new Error("Channel status unavailable");
       setYtConfigured(Boolean(data.configured));
 
       const nextStatuses = {
@@ -190,53 +207,27 @@ export default function YouTubeAnalysisPage() {
       setChannelStatuses(nextStatuses);
 
       if (nextStatuses[ownerToLoad].connected) {
-        await fetchChannelVideos(undefined, ownerToLoad);
+        await fetchChannelVideos();
       } else {
         setYtVideos([]);
       }
     } catch {
-      // ignore
+      if (!signal.aborted) setFeedback({ ok: false, msg: "Unable to load YouTube channel status." });
     }
-  };
-
-  const fetchChannelVideos = async (
-    specific?: string,
-    ownerOverride?: "Shuvashish" | "Advit"
-  ) => {
-    const owner = ownerOverride ?? activeChannelOwner;
-    setLoadingVideos(true);
-    try {
-      const params = new URLSearchParams({ owner });
-      if (specific) params.set("video", specific);
-      const res = await fetch(`/api/youtube/videos?${params.toString()}`, {
-        cache: "no-store",
-      });
-      const data = await res.json();
-      if (res.ok && data?.ok && Array.isArray(data.videos)) {
-        setYtVideos(data.videos);
-      } else if (data?.error) {
-        setFeedback({ ok: false, msg: data.error });
-      }
-    } catch {
-      setFeedback({ ok: false, msg: "Failed to load YouTube videos." });
-    } finally {
-      setLoadingVideos(false);
-    }
-  };
-
+  }, [isAdmin, fetchChannelVideos]);
   useEffect(() => {
     if (!hydrated) return;
-    let cancelled = false;
+    const controller = new AbortController();
     queueMicrotask(() => {
-      if (cancelled) return;
-      void loadYouTubeStatus(activeChannelOwner);
+      if (controller.signal.aborted) return;
+      void loadYouTubeStatus(activeChannelOwner, controller.signal);
       if (typeof window !== "undefined") {
         const params = new URLSearchParams(window.location.search);
         if (params.get("yt_connected") === "1") {
           const ownerParam = params.get("owner");
-          if (isAdmin && (ownerParam === "Shuvashish" || ownerParam === "Advit")) {
-            setSelectedChannel(ownerParam);
-          }
+          const url = new URL(window.location.href);
+          url.searchParams.delete("yt_connected");
+          window.history.replaceState(window.history.state, "", url);
           setFeedback({
             ok: true,
             msg: `${ownerParam || activeChannelOwner}'s YouTube channel connected!`,
@@ -255,9 +246,10 @@ export default function YouTubeAnalysisPage() {
       }
     });
     return () => {
-      cancelled = true;
+      controller.abort();
+      videoRequest.current?.abort();
     };
-  }, [hydrated, activeChannelOwner, isAdmin]);
+  }, [hydrated, activeChannelOwner, loadYouTubeStatus]);
 
   // Build unified cards (live YouTube uploads when connected; Studio Queue fallback otherwise)
   const unifiedVideos = useMemo<UnifiedVideoCard[]>(() => {
@@ -394,7 +386,7 @@ export default function YouTubeAnalysisPage() {
         title={`YouTube Analysis — ${activeChannelName}`}
         subtitle={
           isAdmin
-            ? `Admin view: switch between ${channelLabels.Shuvashish} and ${channelLabels.Advit}.`
+            ? `Manage ${activeChannelName} videos. Switch channels from the workspace menu.`
             : `Dedicated YouTube SEO overview & ranking carousel for ${activeChannelName}.`
         }
         actions={
@@ -402,143 +394,21 @@ export default function YouTubeAnalysisPage() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => fetchChannelVideos(undefined, activeChannelOwner)}
+                onClick={() => fetchChannelVideos()}
                 disabled={loadingVideos}
                 className={secondaryBtnClass + " min-h-[40px] px-4 text-xs"}
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loadingVideos ? "animate-spin" : ""}`} />
                 Refresh
               </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  await fetch("/api/youtube/disconnect", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ owner: activeChannelOwner }),
-                  });
-                  setChannelStatuses((prev) => ({
-                    ...prev,
-                    [activeChannelOwner]: { connected: false, channel: null },
-                  }));
-                  setYtVideos([]);
-                }}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#DC2626]/30 bg-[#DC2626]/8 px-4 text-xs font-semibold text-[#DC2626]"
-              >
-                <Unlink className="h-3.5 w-3.5" />
-                Disconnect
-              </button>
+                <Link href="/settings#integrations" className={secondaryBtnClass}>Manage connection</Link>
             </div>
           ) : (
-            <a
-              href={`/api/youtube/auth?owner=${encodeURIComponent(activeChannelOwner)}`}
-              className={primaryBtnClass + " w-full sm:w-auto justify-center min-h-[44px] px-5 text-xs"}
-            >
-              <Link2 className="h-4 w-4" />
-              Connect {activeChannelName}
-            </a>
+            <Link href="/settings#integrations" className={primaryBtnClass}>Manage connection</Link>
           )
         }
       />
 
-      {/* Admin Only: Dual YouTube Channel Switcher with Inline Rename */}
-      {isAdmin && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {(["Shuvashish", "Advit"] as const).map((ownerName) => {
-            const active = selectedChannel === ownerName;
-            const st = channelStatuses[ownerName];
-            const isEditing = editingLabelOwner === ownerName;
-            return (
-              <div
-                key={ownerName}
-                role="button"
-                tabIndex={0}
-                onClick={() => {
-                  if (isEditing) return;
-                  setSelectedChannel(ownerName);
-                  setFeedback(null);
-                }}
-                onKeyDown={(e) => {
-                  if (isEditing) return;
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setSelectedChannel(ownerName);
-                    setFeedback(null);
-                  }
-                }}
-                className={`flex items-center justify-between gap-3 rounded-[20px] border px-4 py-3 text-left transition cursor-pointer ${
-                  active
-                    ? "border-[#2563EB] bg-[#2563EB]/10 ring-2 ring-[#2563EB]/25"
-                    : "border-[var(--border-card)] bg-[var(--bg-card)] hover:border-[#2563EB]/40"
-                }`}
-              >
-                <div className="min-w-0 flex-1">
-                  {isEditing ? (
-                    <div
-                      className="flex items-center gap-1.5"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <input
-                        autoFocus
-                        className={inputClass + " min-h-[34px] py-1 px-2.5 text-xs font-bold"}
-                        value={editingLabelDraft}
-                        onChange={(e) => setEditingLabelDraft(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") saveChannelLabel(ownerName);
-                          if (e.key === "Escape") setEditingLabelOwner(null);
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => saveChannelLabel(ownerName)}
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#16A34A] text-white"
-                        aria-label="Save channel name"
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingLabelOwner(null)}
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-card)] bg-[var(--bg-card)] text-[var(--text-muted)]"
-                        aria-label="Cancel rename"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-heading text-sm font-bold text-[var(--text-primary)] truncate">
-                        {channelLabels[ownerName]}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setEditingLabelOwner(ownerName);
-                          setEditingLabelDraft(channelLabels[ownerName]);
-                        }}
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[#2563EB]"
-                        aria-label={`Rename ${channelLabels[ownerName]}`}
-                        title="Rename channel"
-                      >
-                        <Pencil className="h-3 w-3" />
-                      </button>
-                    </div>
-                  )}
-                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
-                    {st.connected && st.channel
-                      ? `${st.channel.title} · ${Number(st.channel.videos).toLocaleString()} videos`
-                      : `Assigned: ${ownerName} · Studio Queue`}
-                  </div>
-                </div>
-                <Badge variant={st.connected ? "green" : active ? "blue" : "default"}>
-                  {st.connected ? "Connected" : active ? "Active" : "Switch"}
-                </Badge>
-              </div>
-            );
-          })}
-        </div>
-      )}
 
       {feedback && (
         <div
@@ -717,7 +587,7 @@ export default function YouTubeAnalysisPage() {
                     </div>
 
                     {v.thumbnail ? (
-                      <img
+                      <StudioImage
                         src={v.thumbnail}
                         alt=""
                         className="h-28 w-full rounded-xl object-cover bg-slate-200"
@@ -864,7 +734,7 @@ export default function YouTubeAnalysisPage() {
                   </div>
 
                   {v.thumbnail ? (
-                    <img
+                    <StudioImage
                       src={v.thumbnail}
                       alt=""
                       className="h-36 w-full rounded-xl object-cover bg-slate-200"

@@ -75,6 +75,7 @@ export interface VideoReview {
 
 export interface Story {
   id: string;
+  youtubeCheck?: { id:string; title:string; privacyStatus:string; checkedAt:string };
   blueprintId?: string;
   code: string; // e.g. BP-001
   title: string;

@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   Settings as SettingsIcon,
   RotateCcw,
-  Check,
   KeyRound,
   ShieldCheck,
   Database,
@@ -25,7 +24,35 @@ import {
   primaryBtnClass,
   secondaryBtnClass,
 } from "@/components/ui/StudioUI";
-import { VideoFormat } from "@/types/studio";
+import { channelDefaults, defaultsKey, type Defaults } from "@/lib/studioPreferences";
+function ChannelDefaults({owner}: {owner: string}) {
+  const [prefs, setPrefs] = useState<Defaults>(() => channelDefaults(owner));
+  const [name,setName] = useState(()=>{
+    try {return String(JSON.parse(localStorage.getItem("bps_yt_channel_labels_v1") || "{}")[owner] || "");}catch{return "";}
+  });
+  const [note, setNote] = useState("");
+  const change = (patch: Partial<Defaults>) => { setPrefs({...prefs,...patch}); setNote(""); };
+  return <form className="space-y-3" onSubmit={event => {
+    event.preventDefault();
+    try { localStorage.setItem(defaultsKey(owner), JSON.stringify(prefs)); const key="bps_yt_channel_labels_v1";
+      localStorage.setItem(key,JSON.stringify({...JSON.parse(localStorage.getItem(key)||"{}"),[owner]:name.trim()}));
+      window.dispatchEvent(new Event("studio-labels"));
+      setNote("Saved for new stories on this device."); }
+    catch { setNote("Could not save. Check browser storage."); }
+  }}>
+    <h3 className="font-semibold">New story defaults · {owner}</h3>
+    <label className={labelClass}>Channel display name<input className={inputClass} value={name} onChange={e=>{setName(e.target.value);setNote("");}}/></label>
+    <label className={labelClass}>Default Video Format
+      <select className={inputClass} value={prefs.format} onChange={e=>change({format:e.target.value === "Short" ? "Short" : "Long-form"})}>
+        <option>Short</option><option>Long-form</option>
+      </select>
+    </label>
+    <label className={labelClass}>Default hashtags<input className={inputClass} value={prefs.hashtags} onChange={e=>change({hashtags:e.target.value})}/></label>
+    <label className={labelClass}>Default playlist<input className={inputClass} value={prefs.playlist} onChange={e=>change({playlist:e.target.value})}/></label>
+    <button type="submit" className={primaryBtnClass}>Save channel defaults</button>
+    <p role="status" className="text-sm">{note}</p>
+  </form>;
+}
 
 export default function SettingsPage() {
   const {
@@ -38,8 +65,16 @@ export default function SettingsPage() {
   } = useStudio();
 
   const [activeTab, setActiveTab] = useState<"general" | "integrations">("general");
-  const [saved, setSaved] = useState(false);
+  const { adminViewFilter } = useStudio();
+  const owner = isAdmin ? adminViewFilter : currentUser;
+  const [integrationError, setIntegrationError] = useState("");
 
+  useEffect(()=>{
+    const go = () => { if(window.location.hash === "#integrations") setActiveTab("integrations"); };
+    queueMicrotask(go);
+    window.addEventListener("hashchange",go);
+    return ()=>window.removeEventListener("hashchange",go);
+  },[]);
   // Live Integrations Status
   const [intLoading, setIntLoading] = useState(false);
   const [supaStatus, setSupaStatus] = useState<{
@@ -59,6 +94,7 @@ export default function SettingsPage() {
 
   const loadIntegrations = useCallback(async () => {
     setIntLoading(true);
+    setIntegrationError("");
     try {
       const [sRes, yRes] = await Promise.all([
         fetch("/api/supabase/status", { cache: "no-store" }),
@@ -68,10 +104,15 @@ export default function SettingsPage() {
         setSupaStatus(await sRes.json());
       }
       if (yRes.ok) {
-        setYtStatus(await yRes.json());
+        const data = await yRes.json();
+        setYtStatus({oauthConfigured: Boolean(data.configured), channels: Object.entries(data.channels ?? {}).map(([owner, value]) => {
+          const entry = value as { connected: boolean; channel: {title:string;handle?:string}|null };
+          return { owner, connected: Boolean(entry.connected), channel: entry.channel };
+        })});
       }
+      if (!sRes.ok || !yRes.ok) throw new Error();
     } catch {
-      // ignore network error
+      setIntegrationError("Could not refresh all connections. Try again.");
     } finally {
       setIntLoading(false);
     }
@@ -85,10 +126,12 @@ export default function SettingsPage() {
   }, [activeTab, loadIntegrations]);
 
   const handleDisconnectYoutube = async (owner: string) => {
-    await fetch(`/api/youtube/disconnect?owner=${encodeURIComponent(owner)}`, {
-      method: "POST",
-    }).catch(() => {});
-    loadIntegrations();
+    if (!window.confirm("Disconnect YouTube for " + owner + "?")) return;
+    try {
+      const result = await fetch("/api/youtube/disconnect", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({owner})});
+      if (!result.ok) throw new Error();
+      await loadIntegrations();
+    } catch { setIntegrationError("Could not disconnect YouTube. Please retry."); }
   };
 
   // Password Change / Reset State
@@ -175,6 +218,7 @@ export default function SettingsPage() {
 
       {activeTab === "integrations" ? (
         <div className="space-y-4">
+          {integrationError && <p role="alert">{integrationError}</p>}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-[var(--text-muted)]">
               Live connection health for Supabase Cloud, YouTube Data API, and Gemini AI.
@@ -224,12 +268,12 @@ export default function SettingsPage() {
                     Gemini AI API
                   </div>
                   <Badge variant={supaStatus?.geminiConfigured ? "green" : "amber"}>
-                    {supaStatus?.geminiConfigured ? "Connected" : "Not Configured"}
+                      {supaStatus?.geminiConfigured ? "Configured" : "Not configured"}
                   </Badge>
                 </div>
                 <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                   {supaStatus?.geminiConfigured
-                    ? "AI Story Writer, MD Auto-Extract & YouTube SEO AI suggestions are active."
+                  ? "Key configured. Availability is checked when you use AI."
                     : "GEMINI_API_KEY is missing in environment variables."}
                 </p>
               </div>
@@ -474,40 +518,8 @@ export default function SettingsPage() {
                 }
               />
             </div>
-            <div>
-              <label className={labelClass}>Default Video Format</label>
-              <select
-                className={inputClass}
-                disabled={!canEdit}
-                value={state.settings.defaultFormat}
-                onChange={(e) =>
-                  updateState((prev) => ({
-                    ...prev,
-                    settings: {
-                      ...prev.settings,
-                      defaultFormat: e.target.value as VideoFormat,
-                    },
-                  }))
-                }
-              >
-                <option value="Long-form">Long-form</option>
-                <option value="Short">Short</option>
-              </select>
             </div>
-          </div>
-
-          <div className="flex justify-end pt-2">
-            <button
-              onClick={() => {
-                setSaved(true);
-                setTimeout(() => setSaved(false), 1800);
-              }}
-              className={primaryBtnClass}
-            >
-              {saved ? <Check className="h-4 w-4" /> : null}
-              {saved ? "Preferences Saved" : "Save Preferences"}
-            </button>
-          </div>
+            {owner === "ALL" || owner === "Yuvraj" ? <p>Choose a channel to edit its defaults.</p> : <ChannelDefaults key={owner} owner={owner} />}
         </Card>
       </div>
         </>

@@ -70,6 +70,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const mobileToggleRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!mobileMenuOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const closeOnDesktop = () => { if (desktop.matches) setMobileMenuOpen(false); };
+    desktop.addEventListener("change", closeOnDesktop);
+    document.querySelector<HTMLElement>("#mobile-workspace-menu :is(select, a, button)")?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setMobileMenuOpen(false);
@@ -77,7 +83,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       }
     };
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      desktop.removeEventListener("change", closeOnDesktop);
+      document.body.style.overflow = previousOverflow;
+    };
   }, [mobileMenuOpen]);
   const [channelNames, setChannelNames] = useState<{ Shuvashish: string; Advit: string }>({
     Shuvashish: "YouTube 1",
@@ -85,6 +95,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   });
 
   useEffect(() => {
+    const reload = () => {
     try {
       const raw = window.localStorage.getItem("bps_yt_channel_labels_v1");
       if (raw) {
@@ -97,6 +108,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore storage errors
     }
+    };
+    reload(); window.addEventListener("studio-labels",reload);
+    return ()=>window.removeEventListener("studio-labels",reload);
   }, []);
 
   const selectedChannelOwner: "Shuvashish" | "Advit" = isAdmin
@@ -161,8 +175,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Navigation Links */}
         <nav aria-label="Workspace navigation" className="flex-1 overflow-y-auto px-3 py-3 space-y-5">
+          <Link href="/stories" className="gk-btn-primary w-full">+ New Story</Link>
           {NAV_GROUPS.map((group) => {
-            const items = NAV_ITEMS.filter((i) => i.group === group);
+          const items = NAV_ITEMS.filter(i => i.group === group && !["stories","completed"].includes(i.id));
             return (
               <div key={group}>
                 <div className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-widest text-[var(--text-muted)]/70">
@@ -196,18 +211,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Status Pill & Sign Out */}
         <div className="border-t border-[var(--border-card)] p-3.5 space-y-2">
-          <Link
-            href="/settings"
-            className="flex items-center justify-between rounded-full border border-[var(--border-card)] bg-[var(--bg-elevated)] px-3 py-2 text-xs font-medium text-[var(--text-muted)] transition hover:border-[#2563EB]/40 hover:text-[var(--text-primary)]"
-          >
-            <span className="flex items-center gap-1.5">
-              <HardDrive className={`h-3.5 w-3.5 ${supabaseConnected ? "text-[#16A34A]" : "text-[#2563EB]"}`} />
-              {supabaseConnected ? "Supabase Connected" : "Local Ready"}
-            </span>
-            <span className="font-mono text-[10px] font-semibold text-[#2563EB] dark:text-[#93C5FD]">
-              {activeRole}
-            </span>
-          </Link>
+          <p className="text-xs text-center text-[var(--text-muted)]">{activeRole}</p>
           <button
             type="button"
             onClick={logout}
@@ -260,7 +264,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="fixed inset-0 bg-black/50 backdrop-blur-xs"
             onClick={() => { setMobileMenuOpen(false); mobileToggleRef.current?.focus(); }}
           />
-          <nav id="mobile-workspace-menu" aria-label="Mobile workspace navigation" className="relative z-10 mt-16 max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-4 shadow-2xl">
+          <nav id="mobile-workspace-menu" aria-label="Mobile workspace navigation" className="relative z-10 mt-16 max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-b border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-4 shadow-2xl">
             <div className="mb-3 rounded-xl border border-[var(--border-card)] bg-[var(--bg-elevated)] p-2.5 space-y-1.5">
               <div className="flex items-center gap-1.5 px-1 text-[10px] font-semibold uppercase tracking-widest text-[var(--text-muted)]/80">
                 <Tv className="h-3 w-3 text-[#2563EB]" />
@@ -275,7 +279,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     setMobileMenuOpen(false);
                     mobileToggleRef.current?.focus();
                   }}
-                  className="w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-2.5 py-2 text-xs font-bold text-[var(--text-primary)] outline-none"
+                  className="w-full min-h-11 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-2.5 py-2 text-xs font-bold text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   <option value="ALL">All Channels</option>
                 <option value="Shuvashish">{channelNames.Shuvashish} · Shuvashish</option>
@@ -287,9 +291,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </div>
               )}
             </div>
+            <Link href="/stories" className="gk-btn-primary mb-3 w-full" onClick={()=>setMobileMenuOpen(false)}>+ New Story</Link>
             <div className="grid gap-4 sm:grid-cols-2">
               {NAV_GROUPS.map((group) => {
-                const items = NAV_ITEMS.filter((i) => i.group === group);
+          const items = NAV_ITEMS.filter(i => i.group === group && !["stories","completed"].includes(i.id));
                 return (
                   <div key={group} className="space-y-1">
                     <div className="px-2 text-[10px] font-semibold uppercase tracking-widest text-[var(--text-muted)]/75">
@@ -337,7 +342,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Main Content Wrapper (offset for 240px desktop sidebar) */}
-      <div className="flex min-h-screen flex-col lg:pl-[240px]">
+      <div inert={mobileMenuOpen} className="flex min-h-screen flex-col lg:pl-[240px]">
         {/* Desktop Sticky Frosted Top Utility Bar */}
         <header className="hidden lg:sticky lg:top-0 lg:z-20 lg:flex lg:h-16 lg:items-center lg:justify-between border-b border-[var(--border-card)] bg-[var(--bg-page)]/80 px-8 backdrop-blur-md">
           <div className="flex items-center gap-2.5 text-xs text-[var(--text-muted)]">
@@ -361,7 +366,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div role="status" aria-live="polite" className="mb-3 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
             <HardDrive className="h-4 w-4" aria-hidden="true" />
             {storySyncStatus === "checking" ? "Checking cloud connection…" : storySyncStatus === "saving" ? "Saving calendar stories…" : storySyncStatus === "saved" ? "Calendar stories saved to cloud" : storySyncStatus === "error" ? "Calendar story sync failed. Changes may only be on this device." : "Calendar stories stored locally"}
-            {storySyncStatus === "error" && supabaseConnected && <button type="button" onClick={retryStorySync} className="gk-btn-secondary">Retry sync</button>}
+            {storySyncStatus==="error" && <button type="button" onClick={retryStorySync} className="gk-btn-secondary">Retry sync</button>}
             {storySyncStatus === "error" && !supabaseConnected && <Link className="underline" href="/settings">Check connection settings</Link>}
           </div>
           {children}
@@ -370,7 +375,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <footer className="mx-auto w-full max-w-6xl px-4 pb-6 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-card)] pt-4 text-xs text-[var(--text-muted)]">
             <span>Beyond Pixels Studio</span>
-            <Link href="/settings" className="underline underline-offset-4">Workspace settings</Link>
           </div>
         </footer>
       </div>

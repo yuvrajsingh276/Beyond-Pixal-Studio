@@ -42,3 +42,50 @@ test("month navigation never skips February or year boundaries", () => {
   assert.equal(shiftCalendarMonth(new Date(2027,2,31),-1).getMonth(),1);
   assert.equal(shiftCalendarMonth(new Date(2027,11,31),1).getFullYear(),2028);
 });
+
+import { mergeFeedback, edited, acknowledge, clean, pending, reconcile, hasBlueprintContent, chooseDraft } from "../src/lib/draftSync.ts";
+
+test("pending edits survive reload and late cloud reads, but clean rows follow cloud", () => {
+  const server = story("s1", "Cloud", "Advit");
+  const local = JSON.parse(JSON.stringify(edited({ ...server, title: "New" })));
+  const fresh = edited(story("s2", "Offline", "Advit"));
+  assert.deepEqual(reconcile([server], [local, fresh]), [local, fresh]);
+  assert.deepEqual(reconcile([server], [clean(local)]), [server]);
+  assert.deepEqual(reconcile([server], [edited({...local, createdBy:"Shuvashish"})]), [server]);
+  assert.equal("_localRevision" in clean(local), false);
+});
+
+test("a late acknowledgement cannot clear a newer edit", () => {
+  const first = edited(story("s", "First", "Advit"));
+  const second = edited({ ...first, title: "Second" });
+  assert.ok(pending(acknowledge([second], [first])[0]));
+  assert.ok(!pending(acknowledge([second], [second])[0]));
+});
+
+test("retain thumbnail-only and hashtag-only drafts in their own channel", () => {
+  const empty = blueprint("b", "", "Advit", { overallStatus: "Idea" });
+  assert.equal(hasBlueprintContent(empty), false);
+  for (const publishing of [{thumbnailPrompt:"A sunrise"}, {hashtags:"#story"}, {thumbnailDataUrl:"data:image/png;base64,AA"}]) {
+    const draft = { ...empty, publishing };
+    assert.equal(chooseDraft([draft],"Advit",""),draft);
+    assert.equal(chooseDraft([draft],"Shuvashish",""),undefined);
+  }
+});
+
+test("channel defaults alone do not count as draft edits", () => {
+  for (const defaults of [{ hashtags: "", playlist: "" }, { hashtags: "#art", playlist: "Art" }]) {
+    const draft = blueprint("blank", "", "Advit", { initialPublishingDefaults: defaults, publishing: { ...defaults } });
+    assert.equal(hasBlueprintContent(draft), false);
+    draft.publishing.playlist = "Shorts";
+    assert.equal(hasBlueprintContent(draft), true);
+    draft.publishing = { ...defaults, hashtags: "#motion" };
+    assert.equal(hasBlueprintContent(draft), true);
+  }
+});
+
+test("stale drafts retain previously synced feedback and retries do not duplicate comments",()=>{
+  const first = mergeFeedback([], [{id:"a",text:"Keep",author:"Other"}], "Advit","t1");
+  const second = mergeFeedback(first,[{id:"b",text:"OK"}],"Yuvraj","t2");
+  assert.deepEqual(mergeFeedback(second,[{id:"a",text:"Overwrite"}],"Yuvraj","t3"),second);
+  assert.deepEqual(second.map(c=>[c.author,c.text]),[["Advit","Keep"],["Yuvraj","OK"]]);
+});
